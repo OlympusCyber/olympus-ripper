@@ -2,7 +2,7 @@
 
 **Hybrid Forensic Artifact Parser** — by Olympus Cyber
 
-A macOS-native CLI tool that parses both Windows Registry hives and macOS forensic artifacts through a unified plugin architecture. Inspired by Harlan Carvey's RegRipper, rebuilt in Python for cross-platform IR workflows.
+A cross platform CLI tool that parses both Windows Registry hives and macOS forensic artifacts through a unified plugin architecture. Inspired by Harlan Carvey's RegRipper, rebuilt in Python for cross-platform IR workflows.
 
 ## Install
 
