@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% from "_icons.html" import icon %}
+{% block body %}
+<div class="top"><div><span class="eyebrow">Custody ledger</span><h1>Every action, hash-chained and signed</h1>
+<p class="lead">Change or delete any line and verification fails from that point forward. Anyone with the public key can verify independently.</p></div>
+<a class="btn ghost" href="/e/{{ case.id }}/ledger.jsonl">{{ icon('download') }} Download ledger</a></div>
+<div class="grid g3">
+<div class="stat {{ 'feature' if integrity.ok }}"><div class="n">{{ 'INTACT' if integrity.ok else 'BROKEN' }}</div><div class="l">Chain and signatures</div><div class="d">{{ integrity.count }} entries{% if not integrity.ok %} | entry {{ integrity.broken_at }}: {{ integrity.reason }}{% endif %}</div></div>
+{% set bad = blobs|rejectattr('ok')|list %}
+<div class="stat"><div class="n">{{ blobs|length - bad|length }}/{{ blobs|length }}</div><div class="l">Evidence files match</div><div class="d">Re-hashed now against the ledger</div></div>
+<div class="stat"><div class="n" style="font-size:14px;word-break:break-all">{{ (integrity.head or '')[:32] }}</div><div class="l">Head hash</div><div class="d">Public key {{ case.signer.public_hex[:16] }}...</div></div></div>
+{% if bad %}<div class="alert bad" style="margin-top:14px">Evidence hash mismatch: {{ bad|map(attribute='eid')|join(', ') }}</div>{% endif %}
+<div class="card" style="margin-top:18px"><table class="ledger"><tr><th>#</th><th>UTC</th><th>Type</th><th>Actor</th><th>Summary</th><th>Hash / prev</th></tr>
+{% for e in entries %}{% set d = e.data %}<tr><td>{{ e.seq }}</td><td>{{ e.ts[:19].replace('T',' ') }}</td><td><b>{{ e.type }}</b></td><td>{{ e.actor }}</td>
+<td class="small">{{ d.eid or d.qid or d.cred_id or d.pid or d.fid or d.sid or d.tool or '' }} {{ d.title or d.source_name or d.value or d.label or '' }}{% if d.sha256 %}<div class="hash">sha256 {{ d.sha256[:24] }}</div>{% endif %}</td>
+<td class="hash">{{ e.hash[:20] }}<br>{{ e.prev_hash[:20] }}</td></tr>{% endfor %}</table></div>
+{% if not s.closed %}<div class="card"><h2>Close and seal the engagement</h2><p class="small">Requires every credential to be revoked. Exports a closeout bundle (ledger, evidence, public key; private key excluded) and seals the ledger.</p>
+<form method="post" action="/e/{{ case.id }}/close"><label>Override reason (only if a credential cannot be revoked)</label><input type="text" name="override_reason">
+<div class="actions"><button class="btn danger">{{ icon('lock') }} Seal engagement</button></div></form></div>{% endif %}
+{% endblock %}

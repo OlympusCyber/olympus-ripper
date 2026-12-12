@@ -1,0 +1,105 @@
+{% extends "base.html" %}{% from "_icons.html" import icon, cpill %}
+{% block body %}{% set idx = cred_states.index(c.state) %}{% set hsm = tool.auth_model == 'cert_hsm' %}
+<div class="top"><div><span class="eyebrow">Credential ceremony | {{ c.cred_id }}</span><h1>{{ tool.label }}</h1>
+<p class="lead">{{ tool.grants }}</p></div><div>{{ cpill(c.state) }}</div></div>
+{% if error %}<div class="alert bad">{{ error }}</div>{% endif %}
+{% set ns = namespace(n=0) %}<div class="steps">{% for st in cred_states %}{% if not (st == 'SCRIPT ISSUED' and not hsm) %}{% set ns.n = ns.n + 1 %}
+<div class="step {{ 'done' if loop.index0 < idx or (c.state == 'REVOKED') else ('now' if loop.index0 == idx) }}"><div class="dot">{{ ns.n }}</div>{{ st|title }}</div>{% endif %}{% endfor %}</div>
+
+<div class="grid g2">
+<div>
+<div class="card"><h2>Ceremony</h2><ol class="ceremony">{% for step in tool.ceremony %}<li>{{ step }}</li>{% endfor %}</ol>
+<p class="muted" style="margin-top:10px">Revocation: {{ tool.revoke }}</p></div>
+
+<div class="card {{ 'feature' if c.state == 'REQUESTED' }}"><h2>A | Intake: who handed over access</h2>
+{% if c.intake %}<table><tr><th>Field</th><th>Recorded</th></tr>
+<tr><td>Provided by</td><td>{{ c.intake.provided_by }} {{ '(' ~ c.intake.provided_by_role ~ ')' if c.intake.provided_by_role }}</td></tr>
+<tr><td>Received</td><td>{{ c.intake.received_at_local }} (client local)</td></tr>
+<tr><td>Channel</td><td>{{ c.intake.channel }}</td></tr>
+<tr><td>Authorization</td><td>{{ c.intake.authorization_ref or 'n/a' }}</td></tr>
+<tr><td>Scope notes</td><td>{{ c.intake.scope_notes or 'n/a' }}</td></tr></table>
+{% elif not s.closed %}<form method="post" action="/e/{{ case.id }}/creds/{{ c.cred_id }}/received">
+<div class="grid g2" style="gap:12px"><div><label>Provided by</label><input type="text" name="provided_by" required placeholder="Jane Smith"></div>
+<div><label>Role</label><input type="text" name="provided_by_role" placeholder="IT Director"></div></div>
+<div class="grid g2" style="gap:12px"><div><label>Received at</label><input type="datetime-local" name="received_at" value="{{ now }}" required></div>
+<div><label>Channel</label><select name="channel"><option>Live screen share, admin typed credentials</option><option>In person</option><option>Password manager share (1Password / Keeper)</option><option>Phone, read aloud</option><option>Encrypted email</option><option>Other (note below)</option></select></div></div>
+<label>Authorization reference</label><input type="text" name="authorization_ref" value="{{ s.meta.authorization_ref }}">
+<label>Scope notes</label><textarea name="scope_notes" placeholder="Read-only. No containment actions without written approval from the CISO."></textarea>
+<div class="actions"><button class="btn">Record intake</button></div></form>{% endif %}
+</div>
+</div>
+
+<div>
+<div class="card {{ 'feature' if c.state in ('RECEIVED','SCRIPT ISSUED') }}"><h2>B | Provision the read-only identity</h2>
+{% if c.identity %}
+  {% if c.identity.receipt %}{% set r = c.identity.receipt %}
+  <table><tr><th>Field</th><th>From signed receipt</th></tr>
+  <tr><td>Tenant</td><td>{{ r.TenantName }}<div class="hash">{{ r.TenantId }}</div></td></tr>
+  <tr><td>App ID</td><td class="hash">{{ r.AppId }}</td></tr>
+  <tr><td>Certificate</td><td class="hash">{{ r.CertThumbprint }}</td></tr>
+  <tr><td>Key</td><td>{{ r.KeyType }} | exportable: <b>{{ r.KeyExportable }}</b><div class="hash">{{ r.KeyVaultKeyId }}</div></td></tr>
+  <tr><td>Roles</td><td class="small">{{ r.GraphRolesGranted|join(', ') }}</td></tr>
+  <tr><td>Expires</td><td>{{ r.CredentialEndUtc[:16] }}</td></tr>
+  <tr><td>Client admin</td><td>{{ r.ClientAdmin }}</td></tr>
+  <tr><td>Receipt SHA-256</td><td class="hash">{{ c.identity.receipt_sha256 }}</td></tr></table>
+  {% else %}<table><tr><th>Field</th><th>Recorded</th></tr>
+  <tr><td>Vault reference</td><td class="hash">{{ c.identity.vault_ref }}</td></tr>
+  <tr><td>Secret fingerprint</td><td class="hash">{{ c.identity.secret_sha256_prefix }}</td></tr>
+  <tr><td>Identity</td><td>{{ c.identity.identity }}</td></tr><tr><td>Expires</td><td>{{ c.identity.expires }}</td></tr>
+  <tr><td>Notes</td><td>{{ c.identity.notes }}</td></tr></table>{% endif %}
+{% elif s.closed %}<p class="muted">Not provisioned.</p>
+{% elif hsm %}
+  <p class="small">Run from an Olympus workstation with the Az and Microsoft.Graph modules. The client admin signs in once during step P3.</p>
+  <a class="btn" href="/e/{{ case.id }}/creds/{{ c.cred_id }}/script">{{ icon('download') }} Download bootstrap script</a>
+  <pre class="query" id="cmd-{{ c.cred_id }}">.\{{ tool.bootstrap_script }} `
+  -TenantId "&lt;client-tenant-id-or-domain&gt;" `
+  -EngagementId "{{ case.id }}" -CaseName "{{ s.meta.client_code }}" `
+  -KeyVaultName "&lt;olympus-kv-premium&gt;" `
+  -EndDate "&lt;yyyy-mm-dd&gt;"</pre>
+  <button class="btn ghost sm" data-copy="cmd-{{ c.cred_id }}">{{ icon('copy') }} Copy command</button>
+  <form method="post" enctype="multipart/form-data" action="/e/{{ case.id }}/creds/{{ c.cred_id }}/receipt" style="margin-top:14px">
+  <input type="hidden" name="mode" value="provision"><label>Upload provisioning receipt (JSON, unedited)</label>
+  <input type="file" name="receipt" accept=".json" required>
+  <div class="actions"><button class="btn">{{ icon('upload') }} Record receipt</button></div></form>
+{% else %}
+  <form method="post" action="/e/{{ case.id }}/creds/{{ c.cred_id }}/manual"><input type="hidden" name="action" value="provisioned">
+  <label>Key Vault secret ID (never the secret itself)</label><input type="text" name="vault_ref" required placeholder="https://olympus-kv.vault.azure.net/secrets/{{ case.id|lower }}-{{ c.tool }}">
+  <label>SHA-256 fingerprint of the secret (first 16 hex)</label><input type="text" name="fingerprint" placeholder="Get-FileHash key.txt | shasum -a 256">
+  <div class="grid g2" style="gap:12px"><div><label>Identity (account / client ID)</label><input type="text" name="identity"></div>
+  <div><label>Expires</label><input type="date" name="expires"></div></div>
+  <label>Notes</label><textarea name="notes" placeholder="Read-only role profile olympus-ir-ro created by client at 14:05"></textarea>
+  <div class="actions"><button class="btn">Record provisioning</button></div></form>
+{% endif %}</div>
+
+<div class="card {{ 'feature' if c.state == 'PROVISIONED' }}"><h2>C | Verify</h2>
+{% if c.last_verify %}<p>Last check: <span class="pill {{ 'ok' if c.last_verify.result == 'PASS' else 'bad' }}">{{ c.last_verify.result }}</span> {{ c.last_verify.ts[:16] }} UTC
+{% if c.last_verify.tenant_name %}| tenant {{ c.last_verify.tenant_name }}{% endif %}</p>{% if c.last_verify.error %}<pre class="query">{{ c.last_verify.error }}</pre>{% endif %}{% endif %}
+{% if c.identity and not s.closed and c.state != 'REVOKED' %}
+  {% if hsm %}<form method="post" action="/e/{{ case.id }}/creds/{{ c.cred_id }}/verify"><p class="small">Signs a login through Key Vault (the key never leaves the HSM) and reads the tenant name. The result is logged either way.</p>
+  <button class="btn">{{ icon('shield') }} Verify via Key Vault signed login</button></form>
+  {% else %}<form method="post" action="/e/{{ case.id }}/creds/{{ c.cred_id }}/manual"><input type="hidden" name="action" value="verified">
+  <label>Result</label><select name="result"><option>PASS</option><option>FAIL</option></select>
+  <label>How it was tested</label><input type="text" name="notes" required placeholder="GET /api/?type=op&cmd=show system info returned hostname PA-EDGE-01">
+  <div class="actions"><button class="btn">Record verification</button></div></form>{% endif %}
+{% elif not c.identity %}<p class="muted">Provision first.</p>{% endif %}</div>
+
+<div class="card"><h2>D | Revoke at closeout</h2>
+{% if c.revocation %}<p><span class="pill navy">Revoked</span> {{ c.history[-1].ts[:16] }} UTC</p>
+{% if c.revocation.receipt_sha256 %}<p class="small">Receipt SHA-256 <span class="hash">{{ c.revocation.receipt_sha256 }}</span></p>{% else %}<p class="small">{{ c.revocation.notes }}</p>{% endif %}
+{% elif c.identity and not s.closed %}
+  {% if hsm %}<pre class="query" id="rev-{{ c.cred_id }}">.\{{ tool.bootstrap_script }} -Mode Revoke `
+  -TenantId "{{ c.identity.receipt.TenantId }}" -AppId "{{ c.identity.receipt.AppId }}" `
+  -EngagementId "{{ case.id }}" -CaseName "{{ s.meta.client_code }}" -KeyVaultName "{{ c.identity.receipt.KeyVaultName }}"</pre>
+  <button class="btn ghost sm" data-copy="rev-{{ c.cred_id }}">{{ icon('copy') }} Copy command</button>
+  <form method="post" enctype="multipart/form-data" action="/e/{{ case.id }}/creds/{{ c.cred_id }}/receipt" style="margin-top:12px">
+  <input type="hidden" name="mode" value="revoke"><label>Upload revocation receipt</label><input type="file" name="receipt" accept=".json" required>
+  <div class="actions"><button class="btn danger">{{ icon('lock') }} Record revocation</button></div></form>
+  {% else %}<form method="post" action="/e/{{ case.id }}/creds/{{ c.cred_id }}/manual"><input type="hidden" name="action" value="revoked">
+  <label>Revocation evidence</label><input type="text" name="notes" required placeholder="Client deleted API key 14:20, screenshot hash 3f1a...">
+  <div class="actions"><button class="btn danger">{{ icon('lock') }} Record revocation</button></div></form>{% endif %}
+{% else %}<p class="muted">Available after provisioning.</p>{% endif %}</div>
+</div></div>
+
+<div class="card quiet"><h2>Custody history</h2><table class="ledger"><tr><th>#</th><th>When (UTC)</th><th>Event</th><th>Actor</th><th>Entry hash</th></tr>
+{% for h in c.history %}<tr><td>{{ h.seq }}</td><td>{{ h.ts[:19].replace('T',' ') }}</td><td>{{ h.type }}</td><td>{{ h.actor }}</td><td class="hash">{{ h.hash }}</td></tr>{% endfor %}</table></div>
+{% endblock %}

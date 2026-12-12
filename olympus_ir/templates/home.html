@@ -1,0 +1,32 @@
+{% extends "base.html" %}{% from "_icons.html" import icon %}
+{% block body %}
+<div class="top"><div><span class="eyebrow">Engagements</span>
+<h1>Open an engagement, collect access, answer questions with evidence</h1>
+<p class="lead">Every action below is written to a signed, hash-chained custody ledger. Nothing is shown that is not accounted for.</p></div></div>
+<div class="grid g2">
+<div class="card feature"><div class="row"><div class="iconchip">{{ icon('plus') }}</div><div style="flex:1">
+<h2>New engagement</h2>
+<form method="post" action="/engagements">
+<div class="grid g2" style="gap:12px">
+<div><label>Client name</label><input type="text" name="client" required placeholder="Acme Manufacturing"></div>
+<div><label>Client code</label><input type="text" name="client_code" required placeholder="ACME" maxlength="12"></div>
+</div>
+<label>Engagement title</label><input type="text" name="title" required placeholder="Business email compromise, finance user">
+<div class="grid g3" style="gap:12px">
+<div><label>Type</label><select name="engagement_type"><option>Incident Response</option><option>BEC Investigation</option><option>GRC Assessment</option><option>OT Assessment</option><option>Compromise Assessment</option></select></div>
+<div><label>Client timezone</label><input type="text" name="timezone" value="America/Denver"></div>
+<div><label>Status cadence (hours)</label><input type="number" name="cadence_hours" value="24" min="1"></div>
+</div>
+<label>Authorization reference (SOW, retainer, counsel letter)</label><input type="text" name="authorization_ref" placeholder="SOW-2026-014 signed by CFO">
+<div class="actions"><button class="btn">{{ icon('plus') }} Open engagement</button></div>
+</form></div></div></div>
+<div>
+<div class="card"><h2>Analyst</h2><p class="muted">Recorded as the actor on every ledger entry from this browser.</p>
+<form method="post" action="/analyst" class="row"><input type="text" name="name" value="{{ analyst }}" style="flex:1"><button class="btn ghost">Save</button></form></div>
+<div class="card"><h2>Engagements on this instance</h2>
+{% if cases %}<table><tr><th>Engagement</th><th>Client</th><th>Questions</th><th>Findings</th><th>State</th></tr>
+{% for c in cases %}<tr><td><a href="/e/{{ c.id }}">{{ c.id }}</a><div class="muted">{{ c.meta.title }}</div></td><td>{{ c.meta.client }}</td><td>{{ c.questions }}</td><td>{{ c.findings }}</td>
+<td>{% if c.closed %}<span class="pill navy">Sealed</span>{% else %}<span class="pill ok">Active</span>{% endif %}</td></tr>{% endfor %}</table>
+{% else %}<p class="muted">None yet. Best practice: one VM per engagement, destroyed at closeout after the bundle is exported.</p>{% endif %}
+</div></div></div>
+{% endblock %}

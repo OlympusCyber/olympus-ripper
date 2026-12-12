@@ -1,0 +1,38 @@
+id: ir-endpoint-triage
+title: What happened on this endpoint?
+category: IR
+summary: Velociraptor collection plus Olympus Ripper parsing of registry and macOS artifacts.
+inputs:
+  - {name: host, label: Hostname, required: true}
+  - {name: days, label: Lookback days, default: "7"}
+pivot_input: {type: device, input: host}
+produces_pivots: [ip, domain, hash, user]
+pre_analysis:
+  - Collect before you contain where the business allows it; isolation can stop volatile collection.
+  - Record the client approver for agent deployment in the ceremony notes.
+sources:
+  - id: velo-triage
+    tool: velociraptor
+    name: Triage collection
+    method: manual
+    query: |
+      Collect on {{host}}: Windows.KapeFiles.Targets (KapeTriage), Windows.System.Pslist,
+      Windows.Network.Netstat, Windows.EventLogs.EvtxHunter. Download the collection zip and upload it.
+  - id: ripper
+    tool: velociraptor
+    name: Olympus Ripper parse of collected hives
+    method: manual
+    query: |
+      oripper volume <extracted collection path> -f json -o {{host}}-ripper.json
+      Upload {{host}}-ripper.json
+  - id: mde-process
+    tool: defender
+    name: Process activity (Defender)
+    method: graph_hunting
+    query: |
+      DeviceProcessEvents
+      | where Timestamp > ago({{days}}d)
+      | where DeviceName startswith "{{host}}"
+      | project Timestamp, AccountName, FileName, ProcessCommandLine, InitiatingProcessFileName, SHA256
+      | order by Timestamp asc
+      | take 500

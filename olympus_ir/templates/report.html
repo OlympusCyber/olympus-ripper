@@ -1,0 +1,50 @@
+{% from "_icons.html" import vpill %}<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>{{ case.id }} | Findings Report</title>
+<link rel="stylesheet" href="/static/app.css"></head><body>{% set m = s.meta %}
+<div class="noprint" style="max-width:920px;margin:16px auto;display:flex;gap:8px"><a class="btn ghost" href="/e/{{ case.id }}">Back</a><button class="btn" onclick="window.print()">Print / save PDF</button></div>
+<div class="report">
+<div class="runhead"><span class="l">OLYMPUS CYBER | INCIDENT RESPONSE REPORT | CONFIDENTIAL</span><span class="r">DO NOT DISTRIBUTE</span></div>
+<div class="cover"><img src="/static/shield.png" alt=""><div style="color:var(--deep-navy);font-weight:bold;letter-spacing:4px;margin-top:8px">OLYMPUS CYBER</div>
+<h1 style="font-size:28px">{{ m.title }}</h1><div style="color:var(--gray)">{{ m.client }} | {{ case.id }} | {{ m.engagement_type }}</div>
+<div class="tag" style="margin-top:10px">Executive Cyber Resilience</div>
+<table style="width:auto;margin:22px auto 0"><tr><th>Prepared by</th><td>{{ m.lead }}</td></tr><tr><th>Generated</th><td>{{ generated }}</td></tr>
+<tr><th>Authorization</th><td>{{ m.authorization_ref or 'n/a' }}</td></tr><tr><th>Ledger</th><td>{{ 'Intact' if integrity.ok else 'BROKEN' }}, {{ integrity.count }} entries</td></tr></table></div>
+
+<div class="h1">1. Executive summary</div>
+{% if findings %}<p>{{ findings|length }} finding(s). Most severe: <b>{{ findings[0].severity }}</b>, {{ findings[0].title }}.</p>
+<table><tr><th>ID</th><th>Finding</th><th>Severity</th><th>Owner</th><th>Due</th></tr>
+{% for f in findings %}<tr><td>{{ f.fid }}</td><td>{{ f.title }}</td><td><span class="pill sev-{{ f.severity }}">{{ f.severity }}</span></td><td>{{ f.owner or 'TBD' }}</td><td>{{ f.due or 'TBD' }}</td></tr>{% endfor %}</table>
+{% else %}<p>No findings recorded.</p>{% endif %}
+
+<div class="h1">2. Scope and method</div>
+<p>Questions were answered with evidence collected through read-only, time-boxed access. Every collection step was written to a hash-chained ledger signed with this engagement's Ed25519 key.</p>
+<table><tr><th>Tool</th><th>In scope</th><th>Details</th></tr>{% for tid, t in s.tools.items() %}<tr><td>{{ tools[tid].label }}</td><td>{{ 'Yes' if t.enabled else 'No' }}</td><td class="small">{{ t.details }}</td></tr>{% endfor %}</table>
+
+<div class="h1">3. Findings</div>
+{% for f in findings %}<div class="h2">{{ f.fid }} | {{ f.title }} ({{ f.severity }})</div><p>{{ f.statement }}</p>
+{% if f.recommendation %}<p><b>Recommendation:</b> {{ f.recommendation }}. <b>Owner:</b> {{ f.owner or 'TBD' }}. <b>Due:</b> {{ f.due or 'TBD' }}.</p>{% endif %}
+<table><tr><th>Evidence</th><th>Source</th><th>Collected</th><th>Credential</th><th>SHA-256</th></tr>
+{% for eid in f.evidence %}{% set e = s.evidence[eid] %}<tr><td>{{ eid }}</td><td class="small">{{ e.source_name }}<br>{{ e.collection }}</td><td class="small">{{ e.ts[:16].replace('T',' ') }} UTC<br>{{ e.actor }}</td><td>{{ e.cred_id or 'n/a' }}</td><td class="hash">{{ f.evidence_hashes[eid] }}</td></tr>{% endfor %}</table>
+{% else %}<p>None.</p>{% endfor %}
+
+<div class="h1">4. Questions investigated</div>
+<table><tr><th>ID</th><th>Question</th><th>Inputs</th><th>Evidence and verdicts</th></tr>
+{% for q in s.questions.values() %}<tr><td>{{ q.qid }}</td><td>{{ q.title }}</td><td class="small">{{ q.detail }}</td><td class="small">{% for eid in q.evidence %}{% set e = s.evidence[eid] %}{{ eid }} {{ e.source_name }}: {{ e.verdict }}<br>{% endfor %}</td></tr>{% endfor %}</table>
+
+<div class="h1">5. Indicators</div>
+{% if s.pivots %}<table><tr><th>Type</th><th>Value</th><th>Note</th><th>Source evidence</th></tr>{% for p in s.pivots.values() %}<tr><td>{{ p.type }}</td><td>{{ p.value }}</td><td class="small">{{ p.note }}</td><td>{{ p.from_eid or 'n/a' }}</td></tr>{% endfor %}</table>{% else %}<p>None recorded.</p>{% endif %}
+
+<div class="h1">6. Credential custody</div>
+<p>Admin access was used once per tool to create a dedicated read-only identity. Where supported, the private key was generated non-exportable in an HSM and every use is recorded in the client's own sign-in logs.</p>
+<table><tr><th>ID</th><th>Tool</th><th>Provided by</th><th>Identity</th><th>Uses</th><th>Final state</th></tr>
+{% for c in s.creds.values() %}<tr><td>{{ c.cred_id }}</td><td>{{ tools[c.tool].label }}</td><td class="small">{{ c.intake.provided_by if c.intake else 'n/a' }}<br>{{ c.intake.channel if c.intake }}</td>
+<td class="hash">{% if c.identity and c.identity.receipt %}App {{ c.identity.receipt.AppId }}<br>Cert {{ c.identity.receipt.CertThumbprint }}<br>Non-exportable: {{ not c.identity.receipt.KeyExportable }}{% elif c.identity %}{{ c.identity.vault_ref }}{% endif %}</td>
+<td>{{ c.use_count or 0 }}</td><td>{{ c.state }}</td></tr>{% endfor %}</table>
+
+<div class="h1">7. Integrity statement</div>
+<table><tr><th>Check</th><th>Result</th></tr>
+<tr><td>Ledger chain and signatures</td><td>{{ 'Intact' if integrity.ok else 'BROKEN at entry ' ~ integrity.broken_at ~ ': ' ~ integrity.reason }} ({{ integrity.count }} entries)</td></tr>
+<tr><td>Ledger head hash</td><td class="hash">{{ integrity.head }}</td></tr>
+<tr><td>Signing public key (Ed25519)</td><td class="hash">{{ case.signer.public_hex }}</td></tr>
+<tr><td>Evidence files re-hashed</td><td>{{ blobs|selectattr('ok')|list|length }} of {{ blobs|length }} match</td></tr></table>
+<div class="foot">&copy; 2026 Olympus Cyber. All rights reserved. | 24/7 Response: response@olympus-cyber.com | +1-801-516-3347</div>
+</div></body></html>

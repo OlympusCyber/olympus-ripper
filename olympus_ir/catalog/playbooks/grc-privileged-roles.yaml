@@ -1,0 +1,15 @@
+id: grc-privileged-roles
+title: Who holds privileged directory roles?
+category: GRC
+summary: Every active Entra directory role and its members.
+inputs: []
+produces_pivots: [user]
+pre_analysis:
+  - Active assignments only. PIM eligible assignments need RoleManagement.Read.Directory.
+  - Global Administrator count above five, or any guest holding a role, is a finding.
+sources:
+  - id: roles
+    tool: m365
+    name: Directory roles with members
+    method: graph_rest
+    path: "/directoryRoles?$expand=members"

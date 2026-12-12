@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% from "_icons.html" import icon %}
+{% block body %}
+<div class="top"><div><span class="eyebrow">Step 1 | Tool intake</span><h1>Confirm which security tools the client owns</h1>
+<p class="lead">Each tool you enable turns on its data sources in every question, and opens a credential ceremony. Record versions, tenant names or console URLs in the details field.</p></div></div>
+<form method="post">
+<div class="grid g2">
+{% for tid, t in tools.items() %}{% set cur = s.tools.get(tid) %}
+<label class="check {{ 'on' if cur and cur.enabled }}" style="font-weight:normal;margin:0">
+<input type="checkbox" name="tool_{{ tid }}" {{ 'checked' if cur and cur.enabled }} {{ 'disabled' if s.closed }}>
+<div style="flex:1"><div class="between"><b style="color:var(--deep-navy)">{{ t.label }}</b><span class="pill">{{ t.auth_model|replace('_',' ') }}</span></div>
+<div class="muted">{{ t.intake_question }}</div>
+<input type="text" name="details_{{ tid }}" value="{{ cur.details if cur else '' }}" placeholder="Details: tenant, version, console URL, owner" style="margin-top:8px"></div></label>
+{% endfor %}</div>
+{% if not s.closed %}<div class="actions"><button class="btn">{{ icon('key') }} Save intake and open credential ceremonies</button></div>{% endif %}
+</form>
+{% endblock %}

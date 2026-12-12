@@ -1,0 +1,32 @@
+id: ir-mail-forwarding
+title: Which mailboxes forward mail or have suspicious inbox rules?
+category: IR
+summary: Tenant-wide sweep for forwarding and rules that hide or redirect mail, the core BEC persistence check.
+inputs:
+  - {name: days, label: Lookback days, default: "30"}
+produces_pivots: [user, ip]
+pre_analysis:
+  - Attackers name rules with single characters or punctuation and move mail to RSS Feeds, Archive or Conversation History.
+  - Rules created from a non-office IP are the strongest signal.
+  - Current state comes from Exchange; history comes from CloudAppEvents or UAL.
+sources:
+  - id: rule-changes
+    tool: defender
+    name: Rule and forwarding changes, all users
+    method: graph_hunting
+    query: |
+      CloudAppEvents
+      | where Timestamp > ago({{days}}d)
+      | where ActionType in ("New-InboxRule","Set-InboxRule","UpdateInboxRules","Set-Mailbox")
+      | project Timestamp, AccountId, ActionType, IPAddress, UserAgent, ObjectName, RawEventData
+      | order by Timestamp desc
+      | take 500
+  - id: forwarding-state
+    tool: m365
+    name: Current forwarding configuration (Exchange)
+    method: manual
+    query: |
+      Get-Mailbox -ResultSize Unlimited |
+        Where-Object { $_.ForwardingSmtpAddress -or $_.ForwardingAddress -or $_.DeliverToMailboxAndForward } |
+        Select-Object UserPrincipalName, ForwardingSmtpAddress, ForwardingAddress, DeliverToMailboxAndForward |
+        Export-Csv forwarding.csv -NoTypeInformation

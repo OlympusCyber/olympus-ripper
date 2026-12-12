@@ -1,0 +1,66 @@
+id: ir-ip-pivot
+title: Where else did this IP touch the environment?
+category: IR
+summary: >-
+  Takes one suspicious IP and runs it across every source: sign-ins for all
+  users, cloud app activity, endpoint connections, firewall and DNS. This is
+  how the second victim is found.
+inputs:
+  - {name: ip, label: IP address, required: true}
+  - {name: days, label: Lookback days, default: "30"}
+pivot_input: {type: ip, input: ip}
+produces_pivots: [user, device]
+pre_analysis:
+  - Check the IP against office egress, VPN and known SaaS ranges before calling it attacker infrastructure.
+  - Residential proxy and hosting ASNs are the common attacker pattern; record the ASN with the pivot.
+  - Any new user that signs in from this IP becomes a user pivot and gets its own phishing-user question.
+sources:
+  - id: signins-all-users
+    tool: defender
+    name: Every user who signed in from this IP
+    method: graph_hunting
+    query: |
+      let AttackerIPs = dynamic(["{{ip}}"]);
+      AADSignInEventsBeta
+      | where Timestamp > ago({{days}}d)
+      | where IPAddress in (AttackerIPs)
+      | summarize First=min(Timestamp), Last=max(Timestamp), Count=count(),
+                  Apps=make_set(Application), Errors=make_set(ErrorCode) by AccountUpn, Country, City
+      | order by First asc
+  - id: cloudapp
+    tool: defender
+    name: Cloud app activity from this IP
+    method: graph_hunting
+    query: |
+      CloudAppEvents
+      | where Timestamp > ago({{days}}d)
+      | where IPAddress == "{{ip}}"
+      | summarize Count=count(), First=min(Timestamp), Last=max(Timestamp) by AccountId, ActionType, Application
+      | order by First asc
+  - id: endpoint-net
+    tool: defender
+    name: Endpoints that connected to this IP
+    method: graph_hunting
+    query: |
+      DeviceNetworkEvents
+      | where Timestamp > ago({{days}}d)
+      | where RemoteIP == "{{ip}}"
+      | project Timestamp, DeviceName, RemoteIP, RemotePort, RemoteUrl,
+                InitiatingProcessFileName, InitiatingProcessAccountName, InitiatingProcessCommandLine
+      | order by Timestamp asc
+      | take 500
+  - id: entra-signins-ip
+    tool: m365
+    name: Entra sign-in log for this IP (Graph)
+    method: graph_rest
+    path: "/auditLogs/signIns?$filter=ipAddress eq '{{ip}}' and createdDateTime ge {{since}}&$top=500"
+  - id: firewall
+    tool: palo_alto
+    name: Firewall sessions with this IP
+    method: manual
+    query: "Monitor > Logs > Traffic. Filter: ( addr in {{ip}} ). Last {{days}} days. Export CSV and upload."
+  - id: crowdstrike
+    tool: crowdstrike
+    name: Falcon network events with this IP
+    method: manual
+    query: "Event Search: event_simpleName=NetworkConnectIP4 RemoteAddressIP4={{ip}}. Last {{days}} days. Export and upload."

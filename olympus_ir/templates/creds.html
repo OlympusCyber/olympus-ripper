@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% from "_icons.html" import icon, cpill %}
+{% block body %}
+<div class="top"><div><span class="eyebrow">Step 2 | Credentials</span><h1>Collect access without ever holding a movable secret</h1>
+<p class="lead">Admin credentials are used once to mint a read-only, time-boxed identity. Where the platform allows it, the private key is born non-exportable in the Olympus Key Vault HSM.</p></div></div>
+{% if s.creds %}
+<div class="grid g3">{% for c in s.creds.values() %}{% set t = tools[c.tool] %}
+<div class="card {{ 'feature' if c.state not in ('VERIFIED','REVOKED') and loop.first }}">
+<div class="between"><div class="row"><div class="iconchip">{{ icon('key') }}</div><div><h3>{{ t.label }}</h3><div class="muted">{{ c.cred_id }} | {{ t.auth_model|replace('_',' ') }}</div></div></div></div>
+<div style="margin:12px 0">{{ cpill(c.state) }} <span class="muted">{{ c.use_count or 0 }} uses</span></div>
+<a class="btn sm" href="/e/{{ case.id }}/creds/{{ c.cred_id }}">Open ceremony</a></div>
+{% endfor %}</div>
+{% else %}<div class="card"><p class="muted">No credentials yet. <a href="/e/{{ case.id }}/intake">Complete the tool intake first.</a></p></div>{% endif %}
+{% endblock %}

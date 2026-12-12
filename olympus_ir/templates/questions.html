@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% from "_icons.html" import icon %}
+{% block body %}
+<div class="top"><div><span class="eyebrow">Step 3 | Questions</span><h1>Pick the question you need answered</h1>
+<p class="lead">Each playbook carries the pre-analysis: best source, retention limits and gotchas. Sources light up for the tools you enabled in intake.</p></div></div>
+{% if s.questions %}<div class="card"><h2>Open questions</h2><table><tr><th>ID</th><th>Question</th><th>Inputs</th><th>Evidence</th><th>Opened</th></tr>
+{% for q in s.questions.values() %}<tr><td><a href="/e/{{ case.id }}/q/{{ q.qid }}">{{ q.qid }}</a></td><td>{{ q.title }}</td><td class="small">{{ q.detail }}</td><td>{{ q.evidence|length }}</td><td class="small">{{ q.ts[:16].replace('T',' ') }}</td></tr>{% endfor %}</table></div>{% endif %}
+<div class="grid g2">
+{% for pid, pb in playbooks.items() %}
+<div class="card {{ 'feature' if pid == selected }}" id="pb-{{ pid }}">
+<div class="between"><div class="row"><div class="iconchip">{{ icon('question') }}</div><div><span class="pill">{{ pb.category }}</span><h3 style="margin-top:6px">{{ pb.title }}</h3></div></div></div>
+<p class="muted">{{ pb.summary }}</p>
+<p class="small"><b>{{ avail[pid] }}/{{ pb.sources|length }}</b> sources available from this client's tools</p>
+<details {{ 'open' if pid == selected }}><summary>Pre-analysis</summary><ul class="small">{% for n in pb.pre_analysis or [] %}<li>{{ n }}</li>{% endfor %}</ul></details>
+{% if not s.closed %}<form method="post" action="/e/{{ case.id }}/questions"><input type="hidden" name="playbook" value="{{ pid }}">
+{% if pid == selected and prefill.get('from_pivot') %}<input type="hidden" name="from_pivot" value="{{ prefill.from_pivot }}">{% endif %}
+<div class="grid g2" style="gap:10px">{% for i in pb.inputs or [] %}<div><label>{{ i.label }}{{ ' *' if i.required }}</label>
+<input type="text" name="in_{{ i.name }}" value="{{ prefill.get(i.name, i.default or '') if pid == selected else (i.default or '') }}" {{ 'required' if i.required }}></div>{% endfor %}</div>
+<div class="actions"><button class="btn sm">{{ icon('play') }} Ask this question</button></div></form>{% endif %}
+</div>{% endfor %}</div>
+{% endblock %}

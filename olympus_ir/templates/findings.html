@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% from "_icons.html" import icon, vpill %}
+{% block body %}{% set qsel = request.query_params.get('q','') %}
+<div class="top"><div><span class="eyebrow">Step 4 | Findings</span><h1>State what the evidence proves</h1>
+<p class="lead">A finding must cite evidence. The SHA-256 of every cited record is frozen into the finding when it is written.</p></div></div>
+{% for f in s.findings.values() %}<div class="card"><div class="between"><h2 style="margin:0">{{ f.fid }} | {{ f.title }}</h2><span class="pill sev-{{ f.severity }}">{{ f.severity }}</span></div>
+<p>{{ f.statement }}</p>{% if f.recommendation %}<p class="small"><b>Recommendation:</b> {{ f.recommendation }} {% if f.owner %}| <b>Owner:</b> {{ f.owner }}{% endif %} {% if f.due %}| <b>Due:</b> {{ f.due }}{% endif %}</p>{% endif %}
+<p class="small">Evidence: {% for e in f.evidence %}<a href="/e/{{ case.id }}/evidence/{{ e }}">{{ e }}</a> <span class="hash">{{ f.evidence_hashes[e][:12] }}</span>{{ ', ' if not loop.last }}{% endfor %} | ledger #{{ f.seq }}</p></div>{% endfor %}
+{% if not s.closed %}<div class="card feature"><h2>New finding</h2><form method="post" action="/e/{{ case.id }}/findings">
+<div class="grid g2" style="gap:12px"><div><label>Title (so what)</label><input type="text" name="title" required placeholder="Attacker controlled the CFO mailbox for 41 hours"></div>
+<div><label>Severity</label><select name="severity">{% for v in severities %}<option>{{ v }}</option>{% endfor %}</select></div></div>
+<label>Statement of fact</label><textarea name="statement" required></textarea>
+<div class="grid g3" style="gap:12px"><div><label>Recommendation</label><input type="text" name="recommendation"></div><div><label>Owner</label><input type="text" name="owner"></div><div><label>Due</label><input type="date" name="due"></div></div>
+<label>Supporting evidence</label>
+<table><tr><th></th><th>Evidence</th><th>Question</th><th>Source</th><th>Verdict</th></tr>
+{% for e in s.evidence.values() %}<tr><td><input type="checkbox" name="evidence" value="{{ e.eid }}" {{ 'checked' if qsel and e.qid == qsel and e.verdict in ('CONFIRMED','PARTIAL') }}></td><td>{{ e.eid }}</td><td>{{ e.qid }}</td><td class="small">{{ e.source_name }}</td><td>{{ vpill(e.verdict) }}</td></tr>{% else %}<tr><td colspan="5" class="muted">No evidence collected yet.</td></tr>{% endfor %}</table>
+<div class="actions"><button class="btn">{{ icon('finding') }} Record finding</button></div></form></div>{% endif %}
+{% endblock %}

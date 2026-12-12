@@ -1,0 +1,566 @@
+"""
+Olympus Incident Responder | Web Application
+(c) 2026 Olympus Cyber. All rights reserved.
+
+Local web app. Binds to 127.0.0.1 by default; run one instance per
+engagement VM. Every state change is a signed ledger entry.
+"""
+
+from __future__ import annotations
+
+import datetime as _dt
+import json
+import os
+from pathlib import Path
+from typing import Optional
+from urllib.parse import urlparse
+
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+
+from . import __version__, catalog, connectors, sitrep
+from .case import CRED_STATES, SEVERITIES, VERDICTS, Case, default_root
+from .ledger import sha256_hex
+
+HERE = Path(__file__).parent
+SCRIPTS = HERE / "scripts"
+
+app = FastAPI(title="Olympus Incident Responder", docs_url=None, redoc_url=None)
+app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
+templates = Jinja2Templates(directory=HERE / "templates")
+templates.env.globals.update(version=__version__, cred_states=CRED_STATES,
+                             verdicts=VERDICTS, severities=SEVERITIES)
+
+
+def root() -> Path:
+    r = default_root()
+    r.mkdir(parents=True, exist_ok=True)
+    return r
+
+
+# ---------------- request guards ----------------
+@app.middleware("http")
+async def same_origin_posts(request: Request, call_next):
+    """Block cross-site form posts to the local app (CSRF from a browser tab)."""
+    if request.method == "POST":
+        origin = request.headers.get("origin") or request.headers.get("referer")
+        if origin:
+            if urlparse(origin).netloc != request.headers.get("host"):
+                return PlainTextResponse("Cross-origin request refused", status_code=403)
+    resp = await call_next(request)
+    resp.headers["X-Frame-Options"] = "DENY"
+    resp.headers["Referrer-Policy"] = "same-origin"
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+def analyst(request: Request) -> str:
+    return request.cookies.get("oir_analyst") or os.environ.get("OIR_ANALYST") or "analyst"
+
+
+def get_case(eid: str) -> Case:
+    folder = (root() / eid).resolve()
+    if folder.parent != root().resolve() or not (folder / "ledger.jsonl").exists():
+        raise HTTPException(404, "Engagement not found")
+    return Case(folder)
+
+
+def require_open(case: Case):
+    if case.state().closed:
+        raise HTTPException(409, "Engagement is closed. The ledger is sealed.")
+
+
+def page(request: Request, name: str, **ctx):
+    ctx.setdefault("analyst", analyst(request))
+    return templates.TemplateResponse(request, name, ctx)
+
+
+def back(url: str) -> RedirectResponse:
+    return RedirectResponse(url, status_code=303)
+
+
+# ---------------- engagements ----------------
+@app.get("/", response_class=HTMLResponse)
+def home(request: Request):
+    cases = []
+    for c in Case.list_all(root()):
+        s = c.state()
+        cases.append({"id": c.id, "meta": s.meta, "closed": s.closed,
+                      "findings": len(s.findings), "questions": len(s.questions)})
+    return page(request, "home.html", cases=cases)
+
+
+@app.post("/analyst")
+def set_analyst(name: str = Form(...)):
+    r = back("/")
+    r.set_cookie("oir_analyst", name.strip()[:80], httponly=True, samesite="strict")
+    return r
+
+
+@app.post("/engagements")
+def create_engagement(request: Request, client: str = Form(...), client_code: str = Form(...),
+                      title: str = Form(...), engagement_type: str = Form("Incident Response"),
+                      authorization_ref: str = Form(""), timezone: str = Form("UTC"),
+                      cadence_hours: int = Form(24)):
+    case = Case.open_new(root(), client=client.strip(), client_code=client_code, title=title.strip(),
+                         engagement_type=engagement_type, lead=analyst(request),
+                         authorization_ref=authorization_ref.strip(), timezone=timezone,
+                         cadence_hours=cadence_hours)
+    return back(f"/e/{case.id}/intake")
+
+
+@app.get("/e/{eid}", response_class=HTMLResponse)
+def dashboard(request: Request, eid: str):
+    case = get_case(eid)
+    s = case.state()
+    tools = catalog.tools()
+    last_status = max(s.statuses.values(), key=lambda x: x["seq"], default=None)
+    recent = case.ledger.all()[-12:][::-1]
+    return page(request, "dashboard.html", case=case, s=s, tools=tools,
+                integrity=case.ledger.verify(), last_status=last_status, recent=recent)
+
+
+# ---------------- tool intake ----------------
+@app.get("/e/{eid}/intake", response_class=HTMLResponse)
+def intake(request: Request, eid: str):
+    case = get_case(eid)
+    return page(request, "intake.html", case=case, s=case.state(), tools=catalog.tools())
+
+
+@app.post("/e/{eid}/intake")
+async def intake_save(request: Request, eid: str):
+    case = get_case(eid)
+    require_open(case)
+    form = await request.form()
+    s = case.state()
+    who = analyst(request)
+    tools = catalog.tools()
+    for tid, t in tools.items():
+        enabled = form.get(f"tool_{tid}") == "on"
+        details = str(form.get(f"details_{tid}", "")).strip()
+        cur = s.tools.get(tid)
+        if cur is None and not enabled:
+            continue
+        if cur and cur["enabled"] == enabled and cur.get("details", "") == details:
+            continue
+        case.ledger.append("tool.set", {"tool": tid, "enabled": enabled, "details": details}, who)
+        has_cred = any(c.get("tool") == tid for c in s.creds.values())
+        if enabled and not t.get("rides_on") and not has_cred:
+            cid = Case.next_id("C", case.state().creds)
+            case.ledger.append("cred.requested", {"cred_id": cid, "tool": tid, "label": t["label"],
+                                                  "auth_model": t["auth_model"]}, who)
+    return back(f"/e/{eid}/creds")
+
+
+# ---------------- credential ceremony ----------------
+@app.get("/e/{eid}/creds", response_class=HTMLResponse)
+def creds(request: Request, eid: str):
+    case = get_case(eid)
+    return page(request, "creds.html", case=case, s=case.state(), tools=catalog.tools())
+
+
+@app.get("/e/{eid}/creds/{cid}", response_class=HTMLResponse)
+def cred_detail(request: Request, eid: str, cid: str, error: str = ""):
+    case = get_case(eid)
+    s = case.state()
+    c = s.creds.get(cid) or (_ for _ in ()).throw(HTTPException(404))
+    tool = catalog.tools()[c["tool"]]
+    return page(request, "cred.html", case=case, s=s, c=c, tool=tool, error=error,
+                now=_dt.datetime.now().strftime("%Y-%m-%dT%H:%M"))
+
+
+@app.post("/e/{eid}/creds/{cid}/received")
+def cred_received(request: Request, eid: str, cid: str, provided_by: str = Form(...),
+                  provided_by_role: str = Form(""), received_at: str = Form(...),
+                  channel: str = Form(...), authorization_ref: str = Form(""),
+                  scope_notes: str = Form("")):
+    case = get_case(eid)
+    require_open(case)
+    case.ledger.append("cred.received", {
+        "cred_id": cid, "provided_by": provided_by, "provided_by_role": provided_by_role,
+        "received_at_local": received_at, "channel": channel,
+        "authorization_ref": authorization_ref, "scope_notes": scope_notes}, analyst(request))
+    return back(f"/e/{eid}/creds/{cid}")
+
+
+@app.get("/e/{eid}/creds/{cid}/script")
+def cred_script(request: Request, eid: str, cid: str):
+    case = get_case(eid)
+    require_open(case)
+    c = case.state().creds[cid]
+    tool = catalog.tools()[c["tool"]]
+    name = tool.get("bootstrap_script")
+    if not name:
+        raise HTTPException(404, "This tool has no bootstrap script")
+    data = (SCRIPTS / name).read_bytes()
+    case.ledger.append("cred.script_issued", {"cred_id": cid, "script": name,
+                                              "sha256": sha256_hex(data)}, analyst(request))
+    return Response(data, media_type="application/octet-stream",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+def _check_receipt(case: Case, c: dict, r: dict, expected_type: str) -> list[str]:
+    problems = []
+    if r.get("ReceiptType") != expected_type:
+        problems.append(f"Receipt type is {r.get('ReceiptType')}, expected {expected_type}")
+    if r.get("EngagementId") != case.id:
+        problems.append(f"Receipt engagement {r.get('EngagementId')} does not match {case.id}")
+    issued = (c.get("script") or {}).get("sha256")
+    if issued and r.get("ScriptSha256") != issued:
+        problems.append("Script hash in receipt does not match the script this app issued")
+    if expected_type.endswith("Provision"):
+        if r.get("KeyExportable") is not False:
+            problems.append("Receipt does not confirm a non-exportable key")
+        for k in ("TenantId", "AppId", "CertThumbprint", "KeyVaultKeyId"):
+            if not r.get(k):
+                problems.append(f"Receipt missing {k}")
+    return problems
+
+
+@app.post("/e/{eid}/creds/{cid}/receipt")
+async def cred_receipt(request: Request, eid: str, cid: str, receipt: UploadFile = File(...),
+                       mode: str = Form("provision")):
+    case = get_case(eid)
+    require_open(case)
+    c = case.state().creds[cid]
+    raw = await receipt.read()
+    try:
+        r = json.loads(raw.decode("utf-8-sig"))
+    except Exception:
+        return back(f"/e/{eid}/creds/{cid}?error=Receipt is not valid JSON")
+    expected = "OIR.M365.Provision" if mode == "provision" else "OIR.M365.Revoke"
+    problems = _check_receipt(case, c, r, expected)
+    if problems:
+        return back(f"/e/{eid}/creds/{cid}?error=" + "; ".join(problems))
+    blob = case.store_blob(raw, "json")
+    etype = "cred.provisioned" if mode == "provision" else "cred.revoked"
+    case.ledger.append(etype, {"cred_id": cid, "method": "receipt", "receipt": r,
+                               "receipt_sha256": blob["sha256"], "stored_as": blob["stored_as"]},
+                       analyst(request))
+    return back(f"/e/{eid}/creds/{cid}")
+
+
+@app.post("/e/{eid}/creds/{cid}/manual")
+def cred_manual(request: Request, eid: str, cid: str, action: str = Form(...),
+                vault_ref: str = Form(""), fingerprint: str = Form(""), identity: str = Form(""),
+                expires: str = Form(""), notes: str = Form(""), result: str = Form("PASS")):
+    case = get_case(eid)
+    require_open(case)
+    who = analyst(request)
+    if action == "provisioned":
+        case.ledger.append("cred.provisioned", {"cred_id": cid, "method": "manual",
+                           "vault_ref": vault_ref, "secret_sha256_prefix": fingerprint[:16],
+                           "identity": identity, "expires": expires, "notes": notes}, who)
+    elif action == "verified":
+        case.ledger.append("cred.verified", {"cred_id": cid, "method": "manual",
+                                             "result": result, "notes": notes}, who)
+    elif action == "revoked":
+        case.ledger.append("cred.revoked", {"cred_id": cid, "method": "manual", "notes": notes}, who)
+    return back(f"/e/{eid}/creds/{cid}")
+
+
+@app.post("/e/{eid}/creds/{cid}/verify")
+def cred_verify(request: Request, eid: str, cid: str):
+    case = get_case(eid)
+    require_open(case)
+    c = case.state().creds[cid]
+    receipt = (c.get("identity") or {}).get("receipt")
+    if not receipt:
+        return back(f"/e/{eid}/creds/{cid}?error=No provisioning receipt on file")
+    try:
+        res = connectors.verify_identity(receipt)
+    except Exception as e:  # recorded, not hidden
+        res = {"result": "FAIL", "error": str(e)[:1000]}
+    case.ledger.append("cred.verified", {"cred_id": cid, "method": "graph_organization", **res},
+                       analyst(request))
+    return back(f"/e/{eid}/creds/{cid}")
+
+
+# ---------------- questions ----------------
+def _source_status(s, src: dict) -> dict:
+    tools = catalog.tools()
+    tid = src["tool"]
+    t = tools.get(tid, {})
+    enabled = s.tools.get(tid, {}).get("enabled", False)
+    cred_tool = t.get("rides_on") or tid
+    cred = next((c for c in s.creds.values() if c.get("tool") == cred_tool and c.get("state") != "REVOKED"), None)
+    runnable = src["method"] in ("graph_hunting", "graph_rest") and cred and cred.get("state") == "VERIFIED"
+    return {"enabled": enabled, "cred": cred, "runnable": bool(runnable), "tool_label": t.get("label", tid)}
+
+
+@app.get("/e/{eid}/questions", response_class=HTMLResponse)
+def questions(request: Request, eid: str, playbook: str = "", prefill: str = ""):
+    case = get_case(eid)
+    s = case.state()
+    pbs = catalog.playbooks()
+    avail = {}
+    for pid, pb in pbs.items():
+        srcs = pb.get("sources", [])
+        avail[pid] = sum(1 for src in srcs if s.tools.get(src["tool"], {}).get("enabled"))
+    pre = json.loads(prefill) if prefill else {}
+    return page(request, "questions.html", case=case, s=s, playbooks=pbs, avail=avail,
+                selected=playbook, prefill=pre)
+
+
+@app.post("/e/{eid}/questions")
+async def question_open(request: Request, eid: str):
+    case = get_case(eid)
+    require_open(case)
+    form = await request.form()
+    pb = catalog.playbooks()[form["playbook"]]
+    inputs = {i["name"]: str(form.get(f"in_{i['name']}") or i.get("default", "")).strip()
+              for i in pb.get("inputs", [])}
+    for i in pb.get("inputs", []):
+        if i.get("required") and not inputs[i["name"]]:
+            raise HTTPException(400, f"{i['label']} is required")
+    qid = Case.next_id("Q", case.state().questions)
+    title = pb["title"]
+    detail = ", ".join(f"{k}={v}" for k, v in inputs.items())
+    case.ledger.append("question.opened", {"qid": qid, "playbook": pb["id"], "title": title,
+                                           "inputs": inputs, "detail": detail,
+                                           "from_pivot": form.get("from_pivot", "")}, analyst(request))
+    return back(f"/e/{eid}/q/{qid}")
+
+
+@app.get("/e/{eid}/q/{qid}", response_class=HTMLResponse)
+def question(request: Request, eid: str, qid: str):
+    case = get_case(eid)
+    s = case.state()
+    q = s.questions.get(qid) or (_ for _ in ()).throw(HTTPException(404))
+    pb = catalog.playbooks().get(q["playbook"], {})
+    sources = []
+    for src in pb.get("sources", []):
+        rendered = dict(src)
+        if src.get("query"):
+            rendered["rendered"] = catalog.render(src["query"], q["inputs"])
+        if src.get("path"):
+            rendered["rendered"] = catalog.render(src["path"], q["inputs"], odata=True)
+        rendered.update(_source_status(s, src))
+        rendered["evidence"] = [s.evidence[e] for e in q["evidence"] if s.evidence[e].get("source_id") == src["id"]]
+        sources.append(rendered)
+    return page(request, "question.html", case=case, s=s, q=q, pb=pb, sources=sources)
+
+
+@app.post("/e/{eid}/q/{qid}/run/{source_id}")
+def question_run(request: Request, eid: str, qid: str, source_id: str):
+    case = get_case(eid)
+    require_open(case)
+    s = case.state()
+    q = s.questions[qid]
+    pb = catalog.playbooks()[q["playbook"]]
+    src = next(x for x in pb["sources"] if x["id"] == source_id)
+    st = _source_status(s, src)
+    if not st["runnable"]:
+        return back(f"/e/{eid}/q/{qid}")
+    receipt = st["cred"]["identity"]["receipt"]
+    started = _dt.datetime.now(_dt.timezone.utc).isoformat()
+    try:
+        if src["method"] == "graph_hunting":
+            result = connectors.graph_hunt(receipt, catalog.render(src["query"], q["inputs"]))
+        else:
+            result = connectors.graph_get(receipt, catalog.render(src["path"], q["inputs"], odata=True))
+        error = None
+    except Exception as e:
+        result, error = None, str(e)[:2000]
+    payload = {"engagement": eid, "question": qid, "source": source_id, "started_utc": started,
+               "completed_utc": _dt.datetime.now(_dt.timezone.utc).isoformat(),
+               "credential": st["cred"]["cred_id"], "app_id": receipt["AppId"],
+               "tenant_id": receipt["TenantId"], "error": error, **(result or {})}
+    raw = json.dumps(payload, indent=2, default=str).encode()
+    blob = case.store_blob(raw, "json")
+    rows = (result or {}).get("rows", 0)
+    eid_ = Case.next_id("E", s.evidence, 4)
+    case.ledger.append("evidence.added", {
+        "eid": eid_, "qid": qid, "source_id": source_id, "source_name": src["name"], "tool": src["tool"],
+        "method": src["method"], "collection": "connector", "cred_id": st["cred"]["cred_id"],
+        "query": (result or {}).get("request", {}).get("query") or (result or {}).get("request", {}).get("path")
+                 or catalog.render(src.get("query") or src.get("path", ""), q["inputs"]),
+        "rows": rows, "error": error, "verdict": "NEEDS REVIEW" if rows else ("NEEDS REVIEW" if error else "NOT FOUND"),
+        "notes": "Collected by connector" + (f"; error: {error[:200]}" if error else ""),
+        "filename": f"{qid}-{source_id}.json", **blob}, analyst(request))
+    return back(f"/e/{eid}/q/{qid}#src-{source_id}")
+
+
+@app.post("/e/{eid}/q/{qid}/evidence")
+async def evidence_manual(request: Request, eid: str, qid: str, source_id: str = Form(...),
+                          verdict: str = Form(...), rows: str = Form(""), notes: str = Form(""),
+                          pasted: str = Form(""), query: str = Form(""),
+                          upload: Optional[UploadFile] = File(None)):
+    case = get_case(eid)
+    require_open(case)
+    s = case.state()
+    q = s.questions[qid]
+    pb = catalog.playbooks()[q["playbook"]]
+    src = next(x for x in pb["sources"] if x["id"] == source_id)
+    if upload is not None and upload.filename:
+        data = await upload.read()
+        fname = Path(upload.filename).name
+        ext = fname.rsplit(".", 1)[-1] if "." in fname else "bin"
+    elif pasted.strip():
+        data, fname, ext = pasted.encode(), f"{qid}-{source_id}.txt", "txt"
+    else:
+        return back(f"/e/{eid}/q/{qid}#src-{source_id}")
+    blob = case.store_blob(data, ext)
+    st = _source_status(s, src)
+    eid_ = Case.next_id("E", s.evidence, 4)
+    case.ledger.append("evidence.added", {
+        "eid": eid_, "qid": qid, "source_id": source_id, "source_name": src["name"],
+        "tool": src["tool"], "method": src["method"], "collection": "manual",
+        "cred_id": st["cred"]["cred_id"] if st["cred"] else "",
+        "query": query or catalog.render(src.get("query") or src.get("path", ""), q["inputs"]),
+        "rows": rows, "verdict": verdict if verdict in VERDICTS else "NEEDS REVIEW",
+        "notes": notes, "filename": fname, **blob}, analyst(request))
+    return back(f"/e/{eid}/q/{qid}#src-{source_id}")
+
+
+@app.post("/e/{eid}/evidence/{ev}/verdict")
+def evidence_verdict(request: Request, eid: str, ev: str, verdict: str = Form(...), notes: str = Form("")):
+    """Analyst review of collected evidence. Recorded as a new entry; the original stays."""
+    case = get_case(eid)
+    require_open(case)
+    s = case.state()
+    e = s.evidence[ev]
+    case.ledger.append("evidence.reviewed", {"eid": ev, "qid": e.get("qid"), "verdict": verdict,
+                                             "notes": notes}, analyst(request))
+    return back(f"/e/{eid}/q/{e['qid']}#src-{e['source_id']}")
+
+
+@app.get("/e/{eid}/evidence/{ev}")
+def evidence_download(eid: str, ev: str):
+    case = get_case(eid)
+    e = case.state().evidence.get(ev) or (_ for _ in ()).throw(HTTPException(404))
+    return FileResponse(case.blob_path(e["stored_as"]), filename=f"{ev}-{e['filename']}")
+
+
+# ---------------- pivots ----------------
+@app.get("/e/{eid}/pivots", response_class=HTMLResponse)
+def pivots(request: Request, eid: str):
+    case = get_case(eid)
+    s = case.state()
+    runs = {p["pid"]: catalog.playbooks_for_pivot(p["type"]) for p in s.pivots.values()}
+    return page(request, "pivots.html", case=case, s=s, runs=runs)
+
+
+@app.post("/e/{eid}/pivots")
+def pivot_add(request: Request, eid: str, ptype: str = Form(...), value: str = Form(...),
+              note: str = Form(""), from_eid: str = Form(""), return_to: str = Form("")):
+    case = get_case(eid)
+    require_open(case)
+    s = case.state()
+    value = value.strip()
+    if not any(p["type"] == ptype and p["value"].lower() == value.lower() for p in s.pivots.values()):
+        pid = Case.next_id("P", s.pivots)
+        case.ledger.append("pivot.added", {"pid": pid, "type": ptype, "value": value, "note": note,
+                                           "from_eid": from_eid}, analyst(request))
+    return back(return_to if return_to.startswith("/e/") else f"/e/{eid}/pivots")
+
+
+# ---------------- findings ----------------
+@app.get("/e/{eid}/findings", response_class=HTMLResponse)
+def findings(request: Request, eid: str):
+    case = get_case(eid)
+    return page(request, "findings.html", case=case, s=case.state())
+
+
+@app.post("/e/{eid}/findings")
+async def finding_add(request: Request, eid: str):
+    case = get_case(eid)
+    require_open(case)
+    form = await request.form()
+    s = case.state()
+    ev_ids = [e for e in form.getlist("evidence") if e in s.evidence]
+    qids = sorted({s.evidence[e]["qid"] for e in ev_ids})
+    fid = Case.next_id("F", s.findings)
+    case.ledger.append("finding.added", {
+        "fid": fid, "title": form["title"].strip(), "severity": form["severity"],
+        "statement": form["statement"].strip(), "recommendation": form.get("recommendation", "").strip(),
+        "owner": form.get("owner", "").strip(), "due": form.get("due", ""),
+        "evidence": ev_ids, "questions": qids,
+        "evidence_hashes": {e: s.evidence[e]["sha256"] for e in ev_ids}}, analyst(request))
+    return back(f"/e/{eid}/findings")
+
+
+# ---------------- status updates ----------------
+@app.get("/e/{eid}/status", response_class=HTMLResponse)
+def status(request: Request, eid: str):
+    case = get_case(eid)
+    s = case.state()
+    history = sorted(s.statuses.values(), key=lambda x: x["seq"], reverse=True)
+    return page(request, "status.html", case=case, s=s, draft=sitrep.draft(case), history=history)
+
+
+@app.post("/e/{eid}/status")
+def status_publish(request: Request, eid: str, text: str = Form(...), audience: str = Form(""),
+                   channel: str = Form("")):
+    case = get_case(eid)
+    require_open(case)
+    s = case.state()
+    sid = Case.next_id("S", s.statuses)
+    blob = case.store_blob(text.encode(), "txt")
+    (case.exports_dir / f"{case.id}-{sid}-status.txt").write_text(text)
+    case.ledger.append("status.published", {"sid": sid, "audience": audience, "channel": channel,
+                                            "text": text, **blob}, analyst(request))
+    return back(f"/e/{eid}/status")
+
+
+# ---------------- ledger, report, closeout ----------------
+@app.get("/e/{eid}/ledger", response_class=HTMLResponse)
+def ledger_view(request: Request, eid: str):
+    case = get_case(eid)
+    return page(request, "ledger.html", case=case, s=case.state(), entries=case.ledger.all()[::-1],
+                integrity=case.ledger.verify(), blobs=case.verify_blobs())
+
+
+@app.get("/e/{eid}/ledger.jsonl")
+def ledger_download(eid: str):
+    case = get_case(eid)
+    return FileResponse(case.ledger.path, filename=f"{case.id}-ledger.jsonl")
+
+
+@app.get("/e/{eid}/report", response_class=HTMLResponse)
+def report(request: Request, eid: str):
+    case = get_case(eid)
+    s = case.state()
+    sev = {k: i for i, k in enumerate(SEVERITIES)}
+    fnd = sorted(s.findings.values(), key=lambda f: (sev.get(f["severity"], 9), f["fid"]))
+    return page(request, "report.html", case=case, s=s, findings=fnd, tools=catalog.tools(),
+                integrity=case.ledger.verify(), blobs=case.verify_blobs(),
+                generated=_dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"))
+
+
+@app.post("/e/{eid}/close")
+def close(request: Request, eid: str, override_reason: str = Form("")):
+    case = get_case(eid)
+    require_open(case)
+    s = case.state()
+    open_creds = [c["cred_id"] for c in s.creds.values() if c.get("state") != "REVOKED"]
+    if open_creds and not override_reason.strip():
+        raise HTTPException(409, f"Revoke credentials first: {', '.join(open_creds)}")
+    integrity = case.ledger.verify()
+    bundle = case.export_bundle()
+    case.ledger.append("engagement.closed", {
+        "open_credentials_at_close": open_creds, "override_reason": override_reason,
+        "ledger_head_before_close": integrity.get("head"), "entries": integrity.get("count"),
+        "bundle": bundle.name, "bundle_sha256": sha256_hex(bundle.read_bytes())}, analyst(request))
+    return back(f"/e/{eid}")
+
+
+def main():
+    import argparse
+    import uvicorn
+    p = argparse.ArgumentParser(prog="oir", description="Olympus Incident Responder")
+    p.add_argument("--host", default=os.environ.get("OIR_HOST", "127.0.0.1"))
+    p.add_argument("--port", type=int, default=int(os.environ.get("OIR_PORT", "8484")))
+    p.add_argument("--cases", help="Case folder root (default ~/OlympusIR/cases)")
+    a = p.parse_args()
+    if a.cases:
+        os.environ["OIR_CASES"] = a.cases
+    print(f"\n  OLYMPUS CYBER | Incident Responder {__version__}\n  Cases: {default_root()}\n"
+          f"  Open http://{a.host}:{a.port}\n")
+    uvicorn.run(app, host=a.host, port=a.port, log_level="warning")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,16 @@
+# Olympus Incident Responder | one stack per engagement
+# Start:   docker compose -f deploy/docker-compose.yml up -d --build
+# Open:    http://127.0.0.1:8484
+services:
+  oir:
+    build: { context: .., dockerfile: deploy/Dockerfile }
+    ports: ["127.0.0.1:8484:8484"]   # localhost only, never exposed to the LAN
+    environment:
+      OIR_ANALYST: ${OIR_ANALYST:-analyst}
+    volumes:
+      - ./cases:/cases
+    read_only: true
+    tmpfs: ["/tmp", "/home/oir"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped

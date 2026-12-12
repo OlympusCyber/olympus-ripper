@@ -1,0 +1,27 @@
+id: grc-legacy-auth
+title: Which users still sign in with legacy authentication?
+category: GRC
+summary: Users and apps using protocols that bypass MFA (IMAP, POP, SMTP AUTH, EAS basic, other clients).
+inputs:
+  - {name: days, label: Lookback days, default: "30"}
+produces_pivots: [user]
+pre_analysis:
+  - A Conditional Access policy blocking legacy auth turns successful sign-ins into failures; count both.
+  - Service accounts and multifunction printers are the usual long tail; name them as exceptions with owners.
+sources:
+  - id: legacy-signins
+    tool: defender
+    name: Legacy protocol sign-ins by user and client
+    method: graph_hunting
+    query: |
+      AADSignInEventsBeta
+      | where Timestamp > ago({{days}}d)
+      | where ClientAppUsed !in ("Browser","Mobile Apps and Desktop clients")
+      | where isnotempty(ClientAppUsed)
+      | summarize Count=count(), Success=countif(ErrorCode == 0), Last=max(Timestamp) by AccountUpn, ClientAppUsed
+      | order by Count desc
+  - id: ca-policies
+    tool: m365
+    name: Conditional Access policies (is legacy auth blocked?)
+    method: graph_rest
+    path: "/identity/conditionalAccess/policies"

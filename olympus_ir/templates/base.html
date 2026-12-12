@@ -1,0 +1,36 @@
+{% from "_icons.html" import icon %}<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Olympus Incident Responder{% endblock %}</title>
+<link rel="icon" href="/static/shield.png"><link rel="stylesheet" href="/static/app.css"></head>
+<body><div class="shell">
+<aside class="side">
+  <div class="brand"><div class="chip-logo"><img src="/static/shield.png" alt=""></div>
+    <div><b>OLYMPUS CYBER</b><span>Incident Responder</span></div></div>
+  {% if case %}{% set m = s.meta %}
+  <div class="eng"><b>{{ m.client }}</b>{{ case.id }}<br>{{ m.engagement_type }}{% if s.closed %} | <span style="color:#fff">SEALED</span>{% endif %}</div>
+  <nav class="nav">
+    {% set p = request.url.path %}
+    <a href="/e/{{ case.id }}" class="{{ 'on' if p == '/e/' ~ case.id }}">{{ icon('dashboard') }} Command view</a>
+    <a href="/e/{{ case.id }}/intake" class="{{ 'on' if '/intake' in p }}">{{ icon('intake') }} 1. Tool intake</a>
+    <a href="/e/{{ case.id }}/creds" class="{{ 'on' if '/creds' in p }}">{{ icon('key') }} 2. Credentials</a>
+    <a href="/e/{{ case.id }}/questions" class="{{ 'on' if '/questions' in p or '/q/' in p }}">{{ icon('question') }} 3. Questions</a>
+    <a href="/e/{{ case.id }}/pivots" class="{{ 'on' if '/pivots' in p }}">{{ icon('pivot') }} Pivots</a>
+    <a href="/e/{{ case.id }}/findings" class="{{ 'on' if '/findings' in p }}">{{ icon('finding') }} 4. Findings</a>
+    <a href="/e/{{ case.id }}/status" class="{{ 'on' if '/status' in p }}">{{ icon('status') }} Status updates</a>
+    <a href="/e/{{ case.id }}/ledger" class="{{ 'on' if '/ledger' in p }}">{{ icon('ledger') }} Custody ledger</a>
+    <a href="/e/{{ case.id }}/report" class="{{ 'on' if '/report' in p }}">{{ icon('report') }} Report</a>
+  </nav>
+  {% else %}
+  <nav class="nav"><a href="/" class="on">{{ icon('folder') }} Engagements</a></nav>
+  {% endif %}
+  <div class="foot">Analyst: {{ analyst }}<br><a href="/" style="color:var(--bright)">All engagements</a> | v{{ version }}</div>
+</aside>
+<main class="main">{% block body %}{% endblock %}</main>
+</div>
+<script>
+document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', () => {
+  const t = document.getElementById(b.dataset.copy).innerText;
+  navigator.clipboard.writeText(t).then(() => { const o = b.innerHTML; b.innerText = 'Copied'; setTimeout(() => b.innerHTML = o, 1200); });
+}));
+</script>
+</body></html>

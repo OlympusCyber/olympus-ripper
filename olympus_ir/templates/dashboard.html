@@ -1,0 +1,36 @@
+{% extends "base.html" %}{% from "_icons.html" import icon, cpill, vpill %}
+{% block body %}{% set m = s.meta %}
+<div class="top"><div><span class="eyebrow">Command view</span><h1>{{ m.title }}</h1>
+<p class="lead">{{ m.client }} | opened {{ m.opened_at[:16].replace('T',' ') }} UTC by {{ m.lead }} | authorization: {{ m.authorization_ref or 'not recorded' }}</p></div>
+<div>{% if integrity.ok %}<span class="pill ok">Ledger intact | {{ integrity.count }} entries</span>{% else %}<span class="pill bad">Ledger broken at {{ integrity.broken_at }}</span>{% endif %}</div></div>
+{% if s.closed %}<div class="alert ok">Engagement sealed {{ s.closed.ts[:16] }} UTC. Bundle {{ s.closed.bundle }} | SHA-256 <span class="hash">{{ s.closed.bundle_sha256 }}</span></div>{% endif %}
+{% set verified = s.creds.values()|selectattr('state','equalto','VERIFIED')|list|length %}
+<div class="grid g4">
+<div class="stat {{ 'feature' if s.findings }}"><div class="n">{{ s.findings|length }}</div><div class="l">Findings</div><div class="d">Each tied to hashed evidence</div></div>
+<div class="stat"><div class="n">{{ s.questions|length }}</div><div class="l">Questions</div><div class="d">{{ s.evidence|length }} evidence records</div></div>
+<div class="stat"><div class="n">{{ s.pivots|length }}</div><div class="l">Pivots</div><div class="d">Carried into every search</div></div>
+<div class="stat"><div class="n">{{ verified }}/{{ s.creds|length }}</div><div class="l">Credentials verified</div><div class="d">Read-only, time-boxed</div></div>
+</div>
+<div class="grid g2" style="margin-top:18px">
+<div>
+<div class="card"><div class="between"><h2>Next actions</h2></div>
+{% set nxt = [] %}
+{% if not s.tools %}{% set _ = nxt.append(('Complete the tool intake', '/e/' ~ case.id ~ '/intake')) %}{% endif %}
+{% for c in s.creds.values() if c.state not in ('VERIFIED','REVOKED') %}{% set _ = nxt.append(('Finish credential ceremony: ' ~ c.label ~ ' (' ~ c.state|title ~ ')', '/e/' ~ case.id ~ '/creds/' ~ c.cred_id)) %}{% endfor %}
+{% if not s.questions %}{% set _ = nxt.append(('Ask the first question', '/e/' ~ case.id ~ '/questions')) %}{% endif %}
+{% if not last_status %}{% set _ = nxt.append(('Publish status update 1', '/e/' ~ case.id ~ '/status')) %}{% endif %}
+{% if nxt %}<ol class="ceremony">{% for t, u in nxt %}<li><a href="{{ u }}">{{ t }}</a></li>{% endfor %}</ol>{% else %}<p class="muted">Nothing blocking. Keep asking questions.</p>{% endif %}
+</div>
+<div class="card"><h2>Credentials</h2>
+{% if s.creds %}<table><tr><th>ID</th><th>Tool</th><th>State</th><th>Uses</th></tr>
+{% for c in s.creds.values() %}<tr><td><a href="/e/{{ case.id }}/creds/{{ c.cred_id }}">{{ c.cred_id }}</a></td><td>{{ c.label }}</td><td>{{ cpill(c.state) }}</td><td>{{ c.use_count or 0 }}</td></tr>{% endfor %}</table>
+{% else %}<p class="muted">No credentials requested yet.</p>{% endif %}</div>
+</div>
+<div>
+<div class="card"><h2>Open questions</h2>
+{% if s.questions %}{% for q in s.questions.values() %}<div class="between" style="padding:6px 0;border-bottom:1px solid var(--ice)"><a href="/e/{{ case.id }}/q/{{ q.qid }}">{{ q.qid }} {{ q.title }}</a><span class="muted">{{ q.evidence|length }} evidence</span></div>{% endfor %}
+{% else %}<p class="muted">None yet.</p>{% endif %}</div>
+<div class="card quiet"><h2>Latest ledger activity</h2><ul class="timeline">
+{% for e in recent %}<li><b>{{ e.type }}</b> | {{ e.ts[11:19] }} UTC | {{ e.actor }}<div class="hash">#{{ e.seq }} {{ e.hash[:24] }}</div></li>{% endfor %}</ul></div>
+</div></div>
+{% endblock %}

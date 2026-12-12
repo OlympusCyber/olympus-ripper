@@ -1,0 +1,4 @@
+.git
+deploy/cases
+**/__pycache__
+*.pdf

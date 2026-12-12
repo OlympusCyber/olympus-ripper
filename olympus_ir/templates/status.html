@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% from "_icons.html" import icon %}
+{% block body %}
+<div class="top"><div><span class="eyebrow">Status updates</span><h1>Tell leadership what changed and what you need</h1>
+<p class="lead">Drafted from the ledger. Edit, then publish: the exact text is hashed so you can always prove what the client was told and when.</p></div></div>
+<div class="grid g2"><div class="card feature"><h2>Draft update {{ history|length + 1 }}</h2>
+{% if not s.closed %}<form method="post"><textarea name="text" class="mono" style="min-height:460px">{{ draft }}</textarea>
+<div class="grid g2" style="gap:12px"><div><label>Audience</label><input type="text" name="audience" placeholder="CFO, General Counsel, IT Director"></div>
+<div><label>Channel</label><select name="channel"><option>Email</option><option>Bridge call</option><option>Teams</option><option>Counsel only</option></select></div></div>
+<div class="actions"><button class="btn">{{ icon('status') }} Publish and hash</button></div></form>{% else %}<p class="muted">Engagement sealed.</p>{% endif %}</div>
+<div><h2>Published</h2>{% for h in history %}<div class="card"><div class="between"><b>{{ h.sid }}</b><span class="small">{{ h.ts[:16].replace('T',' ') }} UTC | {{ h.channel }}</span></div>
+<p class="small">To: {{ h.audience or 'n/a' }} | SHA-256 <span class="hash">{{ h.sha256[:24] }}</span></p>
+<details><summary>Text</summary><pre class="query">{{ h.text }}</pre></details></div>{% else %}<div class="card quiet"><p class="muted">Nothing published yet.</p></div>{% endfor %}</div></div>
+{% endblock %}

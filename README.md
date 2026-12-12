@@ -5,6 +5,43 @@
 A cross platform CLI tool that parses both Windows Registry hives and macOS forensic artifacts through a unified plugin architecture. Inspired by Harlan Carvey's RegRipper, rebuilt in Python for cross-platform IR workflows.
 <img width="1344" height="933" alt="image" src="https://github.com/user-attachments/assets/cd4a4743-5e14-4162-bd7f-0d35ccf6dcd9" />
 
+## Olympus Incident Responder (`oir`)
+
+A local web app that runs an engagement as a series of questions answered with evidence. Every step is written to a signed, hash-chained custody ledger.
+
+**Workflow**
+1. **Open the engagement:** client, authorization reference and status-update cadence.
+2. **Tool intake:** check the tools the client owns. Each one turns on its data sources and opens a credential ceremony.
+3. **Credential ceremony:** record who handed over admin access and how. Use it once to mint a read-only, time-boxed identity, then verify it and revoke it at closeout.
+   - Microsoft 365 / Defender: `OIR_Bootstrap_M365_v1.0.ps1` creates the certificate's private key **non-exportable in the Olympus Key Vault HSM**. The app signs Microsoft logins through Key Vault, so the key never leaves the HSM. Every use shows in the client's sign-in logs.
+   - API-key tools (Palo Alto, Umbrella, CrowdStrike, scanners): the secret goes straight into Key Vault. The app records only the vault reference and a fingerprint.
+4. **Questions:** YAML playbooks hold the pre-analysis (best source, retention, gotchas) and the queries. Graph and Defender sources run in one click with the verified identity. Anything else is logged manually by upload or paste, and is still hashed and logged.
+5. **Pivots:** IPs, users, domains and similar indicators are kept for the whole engagement and offered to every playbook that accepts them.
+6. **Findings** cite evidence, and the SHA-256 of each cited record is frozen into the finding.
+7. **Status updates** are drafted from the ledger. The published text is hashed.
+8. **Report and closeout:** a branded report with the custody table and integrity statement. Sealing requires every credential to be revoked, exports a closeout bundle and seals the ledger.
+
+**Run it**
+```bash
+# Per-engagement VM (recommended)
+cd deploy && vagrant up          # then open http://127.0.0.1:8484
+vagrant ssh -c "az login --use-device-code"   # Olympus tenant, for Key Vault signing
+
+# Or a container
+docker compose -f deploy/docker-compose.yml up -d --build
+
+# Or directly
+pip install -e ".[ir,azure]" && oir     # http://127.0.0.1:8484
+```
+
+**Custody guarantees**
+- `ledger.jsonl`: each entry holds the SHA-256 of the previous one and is signed with the engagement's Ed25519 key (`instance.pub`). Editing or deleting any line fails verification from that point on.
+- Evidence files are content-addressed by SHA-256, stored read-only, and re-hashed on the Ledger page and in the report.
+- The app never stores a client secret or token. It stores Key Vault references, certificate thumbprints and receipts.
+- It binds to localhost and rejects cross-site POSTs.
+
+**Add a playbook:** drop a YAML file in `olympus_ir/catalog/playbooks/` (or a folder named in `OIR_PLAYBOOKS`). No restart is needed.
+
 ## Install
 
 ```bash

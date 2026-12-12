@@ -1,0 +1,15 @@
+# Olympus Incident Responder | per-engagement VM
+# Start:    cd deploy && vagrant up
+# Open:     http://127.0.0.1:8484  (forwarded to this host only)
+# Azure:    vagrant ssh -c "az login --use-device-code"   (Olympus tenant, for Key Vault)
+# Closeout: export the bundle from the Ledger page, copy it off, then: vagrant destroy -f
+Vagrant.configure("2") do |config|
+  config.vm.box = "bento/ubuntu-24.04"
+  config.vm.hostname = "olympus-ir"
+  config.vm.network "forwarded_port", guest: 8484, host: 8484, host_ip: "127.0.0.1"
+  config.vm.synced_folder "..", "/opt/olympus-ripper", type: "rsync",
+    rsync__exclude: [".git/", "deploy/cases/"]
+  config.vm.provider "virtualbox" do |vb| vb.memory = 4096; vb.cpus = 2; vb.name = "olympus-ir" end
+  config.vm.provider "vmware_desktop" do |v| v.vmx["memsize"] = "4096"; v.vmx["numvcpus"] = "2" end
+  config.vm.provision "shell", path: "provision.sh"
+end

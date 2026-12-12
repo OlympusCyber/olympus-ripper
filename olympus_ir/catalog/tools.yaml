@@ -1,0 +1,138 @@
+# Olympus Incident Responder | Tool Catalog
+# Each tool the client may own. Enabling a tool in the intake turns on its
+# data sources in every playbook, and creates a credential to collect.
+#
+# auth_model:
+#   cert_hsm   script mints a dedicated app identity; private key generated
+#              non-exportable in Olympus Key Vault (HSM). Strongest custody.
+#   api_key    vendor console issues a shared secret; stored in Key Vault,
+#              fingerprint recorded. Vendor logs carry part of the proof.
+#   account    no API; named account stored in Key Vault, checkouts logged.
+#   self       Olympus-operated tool; we generate the credential.
+
+tools:
+  - id: m365
+    label: Microsoft 365 / Entra ID
+    category: Identity and email
+    auth_model: cert_hsm
+    bootstrap_script: OIR_Bootstrap_M365_v1.0.ps1
+    intake_question: Does the client use Microsoft 365 / Entra ID?
+    grants: >-
+      Read-only Graph application roles: AuditLog.Read.All, Directory.Read.All,
+      Policy.Read.All, IdentityRiskEvent.Read.All, SecurityEvents.Read.All,
+      ThreatHunting.Read.All, MailboxSettings.Read. Optional Exchange View-Only via
+      Exchange.ManageAsApp.
+    ceremony:
+      - Client Global Admin (or Privileged Role Admin) available for a 15 minute session
+      - Record who handed over admin access, when, and how (intake form below)
+      - Download the bootstrap script, run it from an Olympus workstation
+      - Script creates a non-exportable HSM certificate in Olympus Key Vault
+      - Script registers a read-only app in the client tenant using the public certificate only
+      - Client admin consents; admin session ends and admin credentials are no longer used
+      - Upload the JSON receipt the script writes; the app hashes it into the ledger
+      - "Run Verify: the app signs a login through Key Vault and reads the tenant name"
+    verify: graph_organization
+    revoke: Run the same script with -Mode Revoke, upload the revocation receipt
+
+  - id: defender
+    label: Microsoft Defender XDR
+    category: Endpoint and email security
+    auth_model: cert_hsm
+    rides_on: m365
+    intake_question: Is Defender for Endpoint / Office 365 licensed and onboarded?
+    grants: ThreatHunting.Read.All on the M365 app identity (Advanced Hunting via Graph)
+    ceremony:
+      - Covered by the Microsoft 365 credential. Enable here so Defender sources appear.
+    verify: none
+    revoke: Covered by the Microsoft 365 revocation
+
+  - id: palo_alto
+    label: Palo Alto Networks firewall
+    category: Network
+    auth_model: api_key
+    intake_question: Is there a Palo Alto firewall or Panorama?
+    grants: Dedicated admin with a custom read-only role (Device, Monitor, Logs read)
+    ceremony:
+      - Client creates admin "olympus-ir-ro" with a read-only admin role profile
+      - Record intake details
+      - Generate the key with keygen and store it straight into Olympus Key Vault
+      - "az keyvault secret set --vault-name <vault> --name <engagement>-paloalto --file key.txt; then shred key.txt"
+      - Record the Key Vault secret ID and SHA-256 fingerprint of the key
+    verify: manual
+    revoke: Client deletes the olympus-ir-ro admin and commits; record the commit job ID
+
+  - id: umbrella
+    label: Cisco Umbrella (DNS)
+    category: DNS
+    auth_model: api_key
+    intake_question: Does the client use Cisco Umbrella?
+    grants: API key with Reports read-only scope, expiry set to engagement end
+    ceremony:
+      - Client creates an API key in Admin > API Keys with read-only Reports scope and an expiry date
+      - Key is pasted directly into Olympus Key Vault, never into email or chat
+      - Record the Key Vault secret ID and SHA-256 fingerprint
+    verify: manual
+    revoke: Client deletes the API key; record the screenshot hash
+
+  - id: crowdstrike
+    label: CrowdStrike Falcon
+    category: Endpoint
+    auth_model: api_key
+    intake_question: Is CrowdStrike Falcon deployed?
+    grants: API client with read scopes (Detections, Hosts, Event Streams, Real Time Response read)
+    ceremony:
+      - Client creates an API client with read scopes only
+      - Client ID and secret go straight into Olympus Key Vault
+      - Record the Key Vault secret ID and SHA-256 fingerprint
+    verify: manual
+    revoke: Client deletes the API client; record the audit event
+
+  - id: velociraptor
+    label: Velociraptor (Olympus-operated)
+    category: Endpoint forensics
+    auth_model: self
+    intake_question: Will Velociraptor be deployed to endpoints?
+    grants: Olympus server; API client config generated per engagement
+    ceremony:
+      - "velociraptor --config server.config.yaml config api_client --name oir --role investigator api.config.yaml"
+      - Store api.config.yaml in Olympus Key Vault; record secret ID and fingerprint
+      - Record agent deployment method and the client approver
+    verify: manual
+    revoke: Delete the API client and uninstall agents; record the uninstall evidence
+
+  - id: active_directory
+    label: On-prem Active Directory
+    category: Identity
+    auth_model: account
+    intake_question: Is there on-prem Active Directory?
+    grants: Named account (not a shared Domain Admin), membership limited to what the scope requires
+    ceremony:
+      - Client creates a named account for Olympus (e.g. svc-olympus-ir) with an expiry date
+      - Password set by the client directly into Olympus Key Vault
+      - Every checkout of the secret is logged by Key Vault
+    verify: manual
+    revoke: Client disables and deletes the account; record the event ID 4726
+
+  - id: ot_scanner
+    label: OT / xIoT visibility platform
+    category: OT
+    auth_model: api_key
+    intake_question: Is there an OT visibility or scanning platform (Phosphorus, Claroty, Nozomi, Dragos)?
+    grants: Read-only API or export access
+    ceremony:
+      - Client issues read-only API credentials or provides a signed export
+      - Store in Olympus Key Vault; record secret ID and fingerprint
+    verify: manual
+    revoke: Client deletes the API credential
+
+  - id: vuln_scanner
+    label: Vulnerability scanner
+    category: GRC
+    auth_model: api_key
+    intake_question: Is there a vulnerability scanner (Tenable, Qualys, Rapid7)?
+    grants: Read-only API user
+    ceremony:
+      - Client creates a read-only API user
+      - Store in Olympus Key Vault; record secret ID and fingerprint
+    verify: manual
+    revoke: Client deletes the API user

@@ -1,0 +1,47 @@
+{% extends "base.html" %}{% from "_icons.html" import icon, vpill, cpill %}
+{% block body %}
+<div class="top"><div><span class="eyebrow">{{ q.qid }} | {{ pb.category }}</span><h1>{{ q.title }}</h1>
+<p class="lead">{{ q.detail }} | opened {{ q.ts[:16].replace('T',' ') }} UTC by {{ q.actor }}{% if q.from_pivot %} | from pivot {{ q.from_pivot }}{% endif %}</p></div>
+<a class="btn ghost" href="/e/{{ case.id }}/findings?q={{ q.qid }}">{{ icon('finding') }} Write finding</a></div>
+<div class="card quiet"><h3>Pre-analysis</h3><ul class="small" style="margin:0">{% for n in pb.pre_analysis or [] %}<li>{{ n }}</li>{% endfor %}</ul></div>
+
+{% for src in sources %}
+<div class="card src {{ 'ready' if src.enabled }}" id="src-{{ src.id }}">
+<div class="between"><div><h2 style="margin-bottom:4px">{{ src.name }}</h2>
+<span class="pill">{{ src.tool_label }}</span> <span class="pill">{{ src.method|replace('_',' ') }}</span>
+{% if not src.enabled %}<span class="pill warn">Tool not in intake</span>{% elif src.cred %} {{ cpill(src.cred.state) }} <span class="muted">{{ src.cred.cred_id }}</span>{% endif %}</div>
+<div class="actions" style="margin:0">
+{% if src.rendered %}<button class="btn ghost sm" data-copy="qry-{{ src.id }}">{{ icon('copy') }} Copy</button>{% endif %}
+{% if src.method in ('graph_hunting','graph_rest') and not s.closed %}
+<form method="post" action="/e/{{ case.id }}/q/{{ q.qid }}/run/{{ src.id }}"><button class="btn sm" {{ '' if src.runnable else 'disabled' }} title="{{ 'Runs through the Key Vault signed identity' if src.runnable else 'Needs a VERIFIED credential' }}">{{ icon('play') }} Run</button></form>{% endif %}
+</div></div>
+{% if src.rendered %}<pre class="query" id="qry-{{ src.id }}">{{ src.rendered }}</pre>{% endif %}
+
+{% if src.evidence %}<table style="margin:10px 0"><tr><th>Evidence</th><th>Collected</th><th>Rows</th><th>Verdict</th><th>SHA-256</th><th></th></tr>
+{% for e in src.evidence %}<tr><td><a href="/e/{{ case.id }}/evidence/{{ e.eid }}">{{ e.eid }}</a><div class="muted">{{ e.collection }}{% if e.cred_id %} via {{ e.cred_id }}{% endif %}</div></td>
+<td class="small">{{ e.ts[:16].replace('T',' ') }}<br>{{ e.actor }}</td><td>{{ e.rows }}</td><td>{{ vpill(e.verdict) }}{% if e.error %}<div class="small" style="color:var(--red)">{{ e.error[:160] }}</div>{% endif %}</td>
+<td class="hash">{{ e.sha256[:20] }}</td>
+<td>{% if not s.closed %}<form method="post" action="/e/{{ case.id }}/evidence/{{ e.eid }}/verdict" class="row" style="gap:6px">
+<select name="verdict" style="width:auto">{% for v in verdicts %}<option {{ 'selected' if v == e.verdict }}>{{ v }}</option>{% endfor %}</select><button class="btn ghost sm">Set</button></form>{% endif %}</td></tr>
+{% if e.notes %}<tr><td colspan="6" class="small">{{ e.notes }}</td></tr>{% endif %}{% endfor %}</table>{% endif %}
+
+{% if not s.closed %}<details><summary>Log result manually (upload export or paste output)</summary>
+<form method="post" enctype="multipart/form-data" action="/e/{{ case.id }}/q/{{ q.qid }}/evidence"><input type="hidden" name="source_id" value="{{ src.id }}">
+<div class="grid g3" style="gap:10px"><div><label>Upload export</label><input type="file" name="upload"></div>
+<div><label>Rows returned</label><input type="text" name="rows"></div>
+<div><label>Verdict</label><select name="verdict">{% for v in verdicts %}<option>{{ v }}</option>{% endfor %}</select></div></div>
+<label>Or paste output</label><textarea name="pasted" class="mono"></textarea>
+<label>Query as actually run (if changed)</label><textarea name="query" class="mono" style="min-height:50px"></textarea>
+<label>Analyst notes</label><input type="text" name="notes" placeholder="3 sign-ins from 185.220.101.4 (Tor exit), none from office ranges">
+<div class="actions"><button class="btn sm">{{ icon('upload') }} Hash and log evidence</button></div></form></details>{% endif %}
+</div>{% endfor %}
+
+{% if not s.closed %}<div class="card feature"><div class="row"><div class="iconchip">{{ icon('pivot') }}</div><div style="flex:1"><h2>Found something? Add a pivot</h2>
+<p class="muted">Pivots are kept for the whole engagement and offered to every playbook that can search them.</p>
+<form method="post" action="/e/{{ case.id }}/pivots"><input type="hidden" name="return_to" value="/e/{{ case.id }}/q/{{ q.qid }}">
+<div class="grid g4" style="gap:10px"><div><label>Type</label><select name="ptype">{% for t in ['ip','user','domain','url','sender','device','hash'] %}<option>{{ t }}</option>{% endfor %}</select></div>
+<div><label>Value</label><input type="text" name="value" required></div>
+<div><label>From evidence</label><select name="from_eid"><option value="">n/a</option>{% for e in q.evidence %}<option>{{ e }}</option>{% endfor %}</select></div>
+<div><label>Note</label><input type="text" name="note" placeholder="ASN 9009, M247"></div></div>
+<div class="actions"><button class="btn sm">{{ icon('plus') }} Add pivot</button></div></form></div></div></div>{% endif %}
+{% endblock %}

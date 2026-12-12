@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% from "_icons.html" import icon %}
+{% block body %}
+<div class="top"><div><span class="eyebrow">Pivots</span><h1>Indicators carried across every search</h1>
+<p class="lead">Run each pivot through every playbook that accepts it. This is how the second victim and the full blast radius are found.</p></div></div>
+{% if not s.closed %}<div class="card"><form method="post" action="/e/{{ case.id }}/pivots"><div class="grid g4" style="gap:10px">
+<div><label>Type</label><select name="ptype">{% for t in ['ip','user','domain','url','sender','device','hash'] %}<option>{{ t }}</option>{% endfor %}</select></div>
+<div><label>Value</label><input type="text" name="value" required></div><div><label>Note</label><input type="text" name="note"></div>
+<div style="align-self:end"><button class="btn">{{ icon('plus') }} Add pivot</button></div></div></form></div>{% endif %}
+{% if s.pivots %}<table><tr><th>ID</th><th>Type</th><th>Value</th><th>Note</th><th>Source</th><th>Run against</th></tr>
+{% for p in s.pivots.values() %}<tr><td>{{ p.pid }}</td><td><span class="pill">{{ p.type }}</span></td><td><b>{{ p.value }}</b></td><td class="small">{{ p.note }}</td><td class="small">{{ p.from_eid or 'manual' }}<br>{{ p.actor }}</td>
+<td>{% for pb in runs[p.pid] %}{% set inp = pb.pivot_input.input %}
+<a class="btn ghost sm" style="margin:2px 0" href="/e/{{ case.id }}/questions?playbook={{ pb.id }}&prefill={{ {inp: p.value, 'from_pivot': p.pid}|tojson|urlencode }}#pb-{{ pb.id }}">{{ icon('play') }} {{ pb.title[:48] }}</a><br>{% else %}<span class="muted">No playbook takes this type yet</span>{% endfor %}</td></tr>{% endfor %}</table>
+{% else %}<div class="card"><p class="muted">No pivots yet.</p></div>{% endif %}
+{% endblock %}

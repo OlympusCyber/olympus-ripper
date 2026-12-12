@@ -1,0 +1,124 @@
+id: ir-phish-click-user
+title: A user clicked a phishing link. What happened to that user?
+category: IR
+summary: >-
+  Everything about one user across the window: mail received, links clicked,
+  sign-ins and their IPs, inbox rules, OAuth consents, mail and file access.
+inputs:
+  - {name: user, label: User UPN, required: true}
+  - {name: days, label: Lookback days, default: "3"}
+pivot_input: {type: user, input: user}
+produces_pivots: [ip, domain, url, sender]
+pre_analysis:
+  - Defender Advanced Hunting holds 30 days; UAL holds 180 days (Audit Standard) or 1 year (E5).
+  - Pull sign-ins first. Any IP that is not office, home ISP or mobile carrier becomes a pivot.
+  - UAL can lag 30 to 90 minutes behind real time. Rerun the window before closing the question.
+  - Token replay shows as one SessionId used from more than one IP.
+sources:
+  - id: mail-received
+    tool: defender
+    name: Mail delivered to the user
+    method: graph_hunting
+    query: |
+      EmailEvents
+      | where Timestamp > ago({{days}}d)
+      | where RecipientEmailAddress =~ "{{user}}"
+      | project Timestamp, SenderFromAddress, SenderIPv4, Subject, DeliveryAction,
+                DeliveryLocation, ThreatTypes, NetworkMessageId
+      | order by Timestamp desc
+      | take 500
+  - id: url-clicks
+    tool: defender
+    name: Links the user clicked
+    method: graph_hunting
+    query: |
+      UrlClickEvents
+      | where Timestamp > ago({{days}}d)
+      | where AccountUpn =~ "{{user}}"
+      | project Timestamp, Url, ActionType, IsClickedThrough, IPAddress, NetworkMessageId, Workload
+      | order by Timestamp desc
+      | take 500
+  - id: signins
+    tool: defender
+    name: Sign-ins by IP
+    method: graph_hunting
+    query: |
+      AADSignInEventsBeta
+      | where Timestamp > ago({{days}}d)
+      | where AccountUpn =~ "{{user}}"
+      | summarize First=min(Timestamp), Last=max(Timestamp), Count=count(),
+                  Apps=make_set(Application), Errors=make_set(ErrorCode)
+                  by IPAddress, Country, City, UserAgent
+      | order by First asc
+  - id: token-replay
+    tool: defender
+    name: Sessions used from more than one IP
+    method: graph_hunting
+    query: |
+      AADSignInEventsBeta
+      | where Timestamp > ago({{days}}d)
+      | where AccountUpn =~ "{{user}}"
+      | where isnotempty(SessionId)
+      | summarize IPList = make_set(IPAddress), SignInCount = count(),
+                  AppList = make_set(Application) by SessionId
+      | where array_length(IPList) > 1
+      | order by SignInCount desc
+  - id: inbox-rules
+    tool: defender
+    name: Inbox rules and mailbox changes
+    method: graph_hunting
+    query: |
+      CloudAppEvents
+      | where Timestamp > ago({{days}}d)
+      | where AccountId =~ "{{user}}"
+      | where ActionType in ("New-InboxRule","Set-InboxRule","Set-Mailbox",
+                             "Add-MailboxPermission","UpdateInboxRules",
+                             "Set-MailboxJunkEmailConfiguration","Remove-InboxRule")
+      | project Timestamp, ActionType, AccountId, IPAddress, UserAgent, ObjectName, RawEventData
+      | order by Timestamp desc
+  - id: oauth
+    tool: defender
+    name: OAuth consents
+    method: graph_hunting
+    query: |
+      CloudAppEvents
+      | where Timestamp > ago({{days}}d)
+      | where AccountId =~ "{{user}}"
+      | where ActionType in ("Consent to application.",
+                             "Add app role assignment to service principal.",
+                             "Add delegated permission grant.","Add service principal.",
+                             "Add app role assignment grant to user.")
+      | project Timestamp, ActionType, AccountId, IPAddress, UserAgent, ObjectName, RawEventData
+      | order by Timestamp desc
+  - id: data-access
+    tool: defender
+    name: Mail read, sent, deleted and files downloaded
+    method: graph_hunting
+    query: |
+      CloudAppEvents
+      | where Timestamp > ago({{days}}d)
+      | where AccountId =~ "{{user}}"
+      | where ActionType in ("MailItemsAccessed","FileDownloaded","FileAccessed",
+                             "Send","SoftDelete","HardDelete")
+      | summarize Count=count(), First=min(Timestamp), Last=max(Timestamp) by ActionType, IPAddress
+      | order by First asc
+  - id: entra-signins
+    tool: m365
+    name: Entra sign-in log (Graph)
+    method: graph_rest
+    path: "/auditLogs/signIns?$filter=userPrincipalName eq '{{user}}' and createdDateTime ge {{since}}&$top=500"
+  - id: directory-changes
+    tool: m365
+    name: Directory changes to the user (MFA, password, roles)
+    method: graph_rest
+    path: "/auditLogs/directoryAudits?$filter=targetResources/any(t:t/userPrincipalName eq '{{user}}') and activityDateTime ge {{since}}&$top=500"
+  - id: dns
+    tool: umbrella
+    name: DNS activity from the user's device
+    method: manual
+    query: "Umbrella > Reporting > Activity Search. Identity: the user's device. Last {{days}} days. Export CSV and upload."
+  - id: firewall
+    tool: palo_alto
+    name: Firewall traffic from the user's device
+    method: manual
+    query: "Monitor > Logs > Traffic. Filter: ( addr.src in <device IP> ) and ( receive_time geq '<start>' ). Export CSV and upload."
