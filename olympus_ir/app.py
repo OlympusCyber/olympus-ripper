@@ -485,7 +485,7 @@ def pivot_disposition(request: Request, eid: str, pid: str, disposition: str = F
 @app.get("/e/{eid}/findings", response_class=HTMLResponse)
 def findings(request: Request, eid: str):
     case = get_case(eid)
-    return page(request, "findings.html", case=case, s=case.state())
+    return page(request, "findings.html", case=case, s=case.state(), lib=catalog.decisions())
 
 
 @app.post("/e/{eid}/findings")
@@ -504,6 +504,120 @@ async def finding_add(request: Request, eid: str):
         "evidence": ev_ids, "questions": qids,
         "evidence_hashes": {e: s.evidence[e]["sha256"] for e in ev_ids}}, analyst(request))
     return back(f"/e/{eid}/findings")
+
+
+# ---------------- decisions (client approvals) ----------------
+DECISION_ORDER = {"contain": 0, "business": 1, "harden": 2}
+
+
+def decision_queue(s) -> list[dict]:
+    """Pending decisions first (contain, then business, then harden), deferred last."""
+    rank = {"PENDING": 0, "DEFERRED": 1}
+    q = [d for d in s.decisions.values() if d["state"] in rank]
+    return sorted(q, key=lambda d: (rank[d["state"]], DECISION_ORDER.get(d.get("category"), 9), d["seq"]))
+
+
+@app.post("/e/{eid}/decisions")
+async def decision_propose(request: Request, eid: str):
+    case = get_case(eid)
+    require_open(case)
+    form = await request.form()
+    s = case.state()
+    lib = catalog.decisions()
+    tid = str(form.get("template", "")).strip()
+    fid = str(form.get("fid", "")).strip()
+    if fid and fid not in s.findings:
+        raise HTTPException(400, "Unknown finding")
+    if tid and tid != "custom":
+        if tid not in lib:
+            raise HTTPException(400, "Unknown decision template")
+        d = lib[tid]
+        title, why, owner, cat, options = d["title"], d["why"], d["owner"], d["category"], d["options"]
+    else:
+        title = str(form.get("title", "")).strip()
+        why = str(form.get("why", "")).strip()
+        owner = str(form.get("owner", "")).strip() or "Client"
+        cat = str(form.get("category", "harden"))
+        options = []
+        for i, line in enumerate(l for l in str(form.get("options", "")).splitlines() if l.strip()):
+            label, _, tradeoff = line.partition("|")
+            options.append({"key": f"o{i + 1}", "label": label.strip(), "tradeoff": tradeoff.strip(),
+                            "recommended": i == 0})
+        if not title or len(options) < 2:
+            raise HTTPException(400, "A decision needs a title and at least two options (recommended first)")
+    did = Case.next_id("D", s.decisions)
+    case.ledger.append("decision.proposed", {
+        "did": did, "template": tid or "custom", "fid": fid, "title": title, "why": why,
+        "owner": owner, "category": cat, "options": options,
+        "recommended": next((o["key"] for o in options if o.get("recommended")), options[0]["key"])},
+        analyst(request))
+    return back(str(form.get("return_to") or f"/e/{eid}/findings"))
+
+
+@app.get("/e/{eid}/brief", response_class=HTMLResponse)
+def brief(request: Request, eid: str, d: str = ""):
+    case = get_case(eid)
+    s = case.state()
+    queue = decision_queue(s)
+    current = s.decisions.get(d) if d else (queue[0] if queue else None)
+    sev = {k: i for i, k in enumerate(SEVERITIES)}
+    fnd = sorted(s.findings.values(), key=lambda f: (sev.get(f["severity"], 9), f["fid"]))
+    decided = sorted([x for x in s.decisions.values() if x["state"] in ("APPROVED", "DONE")],
+                     key=lambda x: x["approval"]["seq"])
+    last = decided[-1]["approval"] if decided else {}
+    total = len(s.decisions)
+    pbs = catalog.playbooks()
+    open_q = [q for q in s.questions.values() if pbs.get(q["playbook"], {}).get("category") != "CONTAIN"
+              and (not q["evidence"] or any(s.evidence[e].get("verdict") == "NEEDS REVIEW" for e in q["evidence"]))]
+    cadence = int(s.meta.get("status_cadence_hours") or 24)
+    now = _dt.datetime.now(_dt.timezone.utc)
+    return page(request, "brief.html", case=case, s=s, findings=fnd, queue=queue, current=current,
+                decided=decided, total=total, last=last, open_q=open_q,
+                position=(queue.index(current) + 1 if current in queue else 0),
+                n_update=len(s.statuses) + 1, now=now.strftime("%Y-%m-%d %H:%M"),
+                next_update=(now + _dt.timedelta(hours=cadence)).strftime("%Y-%m-%d %H:%M"),
+                integrity=case.ledger.verify())
+
+
+@app.post("/e/{eid}/decisions/{did}/decide")
+def decision_decide(request: Request, eid: str, did: str, choice: str = Form(...),
+                    approved_by: str = Form(...), approved_role: str = Form(""),
+                    channel: str = Form(""), note: str = Form("")):
+    case = get_case(eid)
+    require_open(case)
+    dec = case.state().decisions.get(did) or (_ for _ in ()).throw(HTTPException(404))
+    if dec["state"] in ("APPROVED", "DONE"):
+        raise HTTPException(409, f"{did} was already decided")
+    opt = next((o for o in dec["options"] if o["key"] == choice), None)
+    if not opt or not approved_by.strip():
+        raise HTTPException(400, "Pick an option and name who approved it")
+    case.ledger.append("decision.made", {
+        "did": did, "choice": choice, "choice_label": opt["label"],
+        "followed_recommendation": choice == dec["recommended"],
+        "approved_by": approved_by.strip(), "approved_role": approved_role.strip(),
+        "channel": channel.strip(), "note": note.strip()}, analyst(request))
+    return back(f"/e/{eid}/brief")
+
+
+@app.post("/e/{eid}/decisions/{did}/defer")
+def decision_defer(request: Request, eid: str, did: str, note: str = Form("")):
+    case = get_case(eid)
+    require_open(case)
+    if did not in case.state().decisions:
+        raise HTTPException(404)
+    case.ledger.append("decision.deferred", {"did": did, "note": note.strip()}, analyst(request))
+    return back(f"/e/{eid}/brief")
+
+
+@app.post("/e/{eid}/decisions/{did}/done")
+def decision_done(request: Request, eid: str, did: str, note: str = Form("")):
+    case = get_case(eid)
+    require_open(case)
+    dec = case.state().decisions.get(did) or (_ for _ in ()).throw(HTTPException(404))
+    if dec["state"] != "APPROVED":
+        raise HTTPException(409, "Only an approved decision can be marked done")
+    case.ledger.append("decision.done", {"did": did, "note": note.strip()}, analyst(request))
+    return back(f"/e/{eid}/brief")
 
 
 # ---------------- status updates ----------------

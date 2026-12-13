@@ -50,6 +50,7 @@ class CaseState:
     pivots: dict = field(default_factory=dict)         # pid -> {...}
     findings: dict = field(default_factory=dict)       # fid -> {...}
     statuses: dict = field(default_factory=dict)       # sid -> {...}
+    decisions: dict = field(default_factory=dict)      # did -> {...} remediation choices put to the client
     facts: dict = field(default_factory=dict)          # day-one intake answers
     closed: Optional[dict] = None
 
@@ -153,6 +154,18 @@ class Case:
                     s.pivots[d["pid"]].update(disposition=d["disposition"], disposition_note=d.get("note", ""))
             elif t == "finding.added":
                 s.findings[d["fid"]] = {**d, **ref}
+            elif t == "decision.proposed":
+                s.decisions[d["did"]] = {"state": "PENDING", "history": [], **d, **ref}
+            elif t in ("decision.made", "decision.deferred", "decision.done"):
+                dec = s.decisions.get(d["did"])
+                if dec:
+                    dec["history"].append({"type": t, **d, **ref})
+                    if t == "decision.made":
+                        dec.update(state="APPROVED", choice=d["choice"], approval={**d, **ref})
+                    elif t == "decision.deferred":
+                        dec.update(state="DEFERRED")
+                    else:
+                        dec.update(state="DONE", done={**d, **ref})
             elif t == "status.published":
                 s.statuses[d["sid"]] = {**d, **ref}
             elif t == "engagement.closed":

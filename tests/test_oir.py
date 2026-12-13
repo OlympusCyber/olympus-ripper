@@ -255,3 +255,36 @@ def test_answers_and_effort():
     assert answer(s.questions["Q-01"], s, pb)["label"] == "Pending analyst review"
     w = effort(s, [{"ts": "2026-12-10T09:00:00Z", "actor": "a"}, {"ts": "2026-12-11T12:30:00Z", "actor": "b"}])
     assert w["hours"] == 27.5 and w["days"] == 2 and w["evidence"] == 1 and w["analysts"] == ["a", "b"]
+
+
+def test_decisions_approve_defer_done(client, tmp_path):
+    """Recommendations become client decisions: approve, defer, alternative, done, all on the ledger."""
+    from olympus_ir import catalog
+    from olympus_ir.case import Case
+    from olympus_ir.sitrep import draft
+    lib = catalog.decisions()
+    assert all(len(d["options"]) >= 2 and d["options"][0].get("recommended") for d in lib.values())
+    eid = _open(client)
+    for tid in ("revoke-sessions", "payment-callback", "log-retention"):
+        assert client.post(f"/e/{eid}/decisions", data={"template": tid}, follow_redirects=False).status_code == 303
+    case = Case(tmp_path / eid)
+    brief = client.get(f"/e/{eid}/brief").text
+    assert "Cut the attacker" in brief and "Our recommendation" in brief and "Decision 1 of 3" in brief
+    # cannot approve without a name or with an unknown option
+    assert client.post(f"/e/{eid}/decisions/D-01/decide", data={"choice": "zzz", "approved_by": "CEO"}).status_code == 400
+    client.post(f"/e/{eid}/decisions/D-01/decide", data={"choice": "now", "approved_by": "Pat CEO", "channel": "On a call"})
+    assert client.post(f"/e/{eid}/decisions/D-01/decide", data={"choice": "now", "approved_by": "x"}).status_code == 409
+    assert "Business decision" not in client.get(f"/e/{eid}/brief").text
+    assert "Verify payment" in client.get(f"/e/{eid}/brief").text.split("Decisions made")[0]
+    client.post(f"/e/{eid}/decisions/D-02/defer", data={"note": "later"})
+    assert "Keep enough logs" in client.get(f"/e/{eid}/brief").text.split("Decisions made")[0]
+    client.post(f"/e/{eid}/decisions/D-03/decide", data={"choice": "thirty", "approved_by": "Pat CEO"})
+    client.post(f"/e/{eid}/decisions/D-01/done", data={"note": "revoked 09:52"})
+    s = case.state()
+    assert s.decisions["D-01"]["state"] == "DONE" and s.decisions["D-02"]["state"] == "DEFERRED"
+    assert s.decisions["D-03"]["approval"]["followed_recommendation"] is False
+    assert case.ledger.verify()["ok"]
+    text = draft(case)
+    assert "DECISION D-02" in text and "We recommend: Call back" in text and "alternative to our recommendation" in text
+    rep = client.get(f"/e/{eid}/report").text
+    assert "Remediation decisions" in rep and "Awaiting decision" in rep and "Pat CEO" in rep

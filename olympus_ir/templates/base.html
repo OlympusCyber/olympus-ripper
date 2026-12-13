@@ -16,6 +16,7 @@
     <a href="/e/{{ case.id }}/questions" class="{{ 'on' if '/questions' in p or '/q/' in p }}">{{ icon('question') }} 3. Questions</a>
     <a href="/e/{{ case.id }}/pivots" class="{{ 'on' if '/pivots' in p }}">{{ icon('pivot') }} Pivots</a>
     <a href="/e/{{ case.id }}/findings" class="{{ 'on' if '/findings' in p }}">{{ icon('finding') }} 4. Findings</a>
+    <a href="/e/{{ case.id }}/brief" class="{{ 'on' if '/brief' in p }}">{{ icon('decide') }} Client briefing</a>
     <a href="/e/{{ case.id }}/status" class="{{ 'on' if '/status' in p }}">{{ icon('status') }} Status updates</a>
     <a href="/e/{{ case.id }}/ledger" class="{{ 'on' if '/ledger' in p }}">{{ icon('ledger') }} Custody ledger</a>
     <a href="/e/{{ case.id }}/report" class="{{ 'on' if '/report' in p }}">{{ icon('report') }} Report</a>

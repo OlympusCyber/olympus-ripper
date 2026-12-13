@@ -1,0 +1,66 @@
+{% extends "base.html" %}{% from "_icons.html" import icon %}
+{% block body %}{% set m = s.meta %}
+{% set approved = decided|length %}
+<div class="top"><div><span class="eyebrow">Client briefing | Status update {{ n_update }}</span><h1>{{ m.title }}</h1>
+<p class="lead">{{ m.client }} | as of {{ now }} UTC | prepared by {{ m.lead }} | next update {{ next_update }} UTC</p></div>
+<div>{% if integrity.ok %}<span class="pill ok">Every decision is signed into the ledger</span>{% endif %}</div></div>
+
+{% if total %}<div class="dprog"><div class="between"><b>Decisions: {{ approved }} of {{ total }} made</b>
+<span class="muted small">{{ queue|length }} waiting</span></div>
+<div class="dbar"><span style="width:{{ (approved * 100 / total)|round|int }}%"></span></div>
+<div class="dsteps">{% for d in s.decisions.values() %}<a href="?d={{ d.did }}" class="dstep {{ d.state|lower }} {{ 'cur' if current and d.did == current.did }}" title="{{ d.title }}">{% if d.state in ('APPROVED','DONE') %}{{ icon('check') }}{% else %}{{ loop.index }}{% endif %}</a>{% endfor %}</div></div>{% endif %}
+
+<div class="grid brief">
+<div>
+{% if findings %}<div class="card bl"><h2>Bottom line</h2>
+<p><b>{{ findings[0].title }}.</b> {{ findings|length }} finding(s) so far; {{ findings|selectattr('severity','in',['Critical','High'])|list|length }} rated High or above.
+{% if queue %}We need {{ queue|length }} decision{{ 's' if queue|length != 1 }} from you, starting with the one below.{% else %}All decisions we need from you are made.{% endif %}</p></div>{% endif %}
+
+{% if current and current.state in ('PENDING','DEFERRED') %}
+{% set f = s.findings.get(current.fid) %}
+<div class="card feature decision" id="decide">
+<div class="between"><span class="eyebrow">Decision {{ position }} of {{ queue|length }} waiting{% if current.state == 'DEFERRED' %} | deferred earlier{% endif %}</span>
+<span class="muted small">{{ current.did }} | owner: {{ current.owner }}</span></div>
+<h2 class="dq">{{ current.title }}</h2>
+{% if f %}<div class="dfind"><span class="pill sev-{{ f.severity }}">{{ f.severity }}</span> <b>{{ f.fid }}</b> {{ f.title }}</div>{% endif %}
+<p class="dwhy">{{ current.why }}</p>
+<form method="post" action="/e/{{ case.id }}/decisions/{{ current.did }}/decide">
+<div class="opts">{% for o in current.options %}
+<label class="opt {{ 'rec' if o.key == current.recommended }}"><input type="radio" name="choice" value="{{ o.key }}" {{ 'checked' if o.key == current.recommended }}>
+<span class="ol">{{ o.label }}{% if o.key == current.recommended %} <span class="pill navy">Our recommendation</span>{% endif %}</span>
+<span class="ot">{{ o.tradeoff }}</span></label>{% endfor %}</div>
+<div class="grid g3" style="gap:12px;margin-top:6px">
+<div><label>Approved by</label><input type="text" name="approved_by" required value="{{ last.approved_by or '' }}" placeholder="Client decision maker"></div>
+<div><label>Role</label><input type="text" name="approved_role" value="{{ last.approved_role or '' }}"></div>
+<div><label>How approved</label><select name="channel">{% for c in ['On a call','In a meeting','By email','In chat'] %}<option {{ 'selected' if c == last.channel }}>{{ c }}</option>{% endfor %}</select></div></div>
+<label>Note (optional)</label><input type="text" name="note" placeholder="Conditions, timing, who will do it">
+<div class="actions"><button class="btn">{{ icon('check') }} Approve and continue {{ icon('arrow') }}</button></div></form>
+<form method="post" action="/e/{{ case.id }}/decisions/{{ current.did }}/defer" class="defer"><input type="hidden" name="note" value="Client asked to come back to this">
+<button class="btn ghost sm">{{ icon('pause') }} Not now, next decision</button></form>
+</div>
+{% elif total %}
+<div class="card feature"><h2>{{ icon('check') }} All decisions made</h2><p>Every recommended step has a recorded choice. Work through the approved list and mark each one done.</p></div>
+{% else %}
+<div class="card"><h2>No decisions proposed yet</h2><p class="muted">Propose remediation decisions from <a href="/e/{{ case.id }}/findings">Findings</a>.</p></div>
+{% endif %}
+
+{% if decided %}<div class="card"><h2>Decisions made</h2>
+{% for d in decided %}{% set a = d.approval %}<div class="dmade">
+<div class="between"><div><b>{{ d.did }}</b> {{ d.title }}</div>
+<div>{% if d.state == 'DONE' %}<span class="pill ok">Done</span>{% else %}<span class="pill">Approved, in progress</span>{% endif %}</div></div>
+<div class="small"><b>Choice:</b> {{ a.choice_label }} {% if a.followed_recommendation %}<span class="pill ok">As recommended</span>{% else %}<span class="pill warn">Client chose an alternative</span>{% endif %}</div>
+<div class="small muted">Approved by {{ a.approved_by }}{{ ', ' ~ a.approved_role if a.approved_role }} | {{ a.channel }} | {{ a.ts[:16].replace('T',' ') }} UTC | ledger #{{ a.seq }}{% if a.note %} | {{ a.note }}{% endif %}</div>
+{% if d.state == 'APPROVED' and not s.closed %}<form method="post" action="/e/{{ case.id }}/decisions/{{ d.did }}/done" class="donef"><input type="text" name="note" placeholder="What was done, by whom"><button class="btn sm ghost">{{ icon('check') }} Mark done</button></form>
+{% elif d.state == 'DONE' %}<div class="small muted">Done {{ d.done.ts[:16].replace('T',' ') }} UTC{{ ': ' ~ d.done.note if d.done.note }}</div>{% endif %}
+</div>{% endfor %}</div>{% endif %}
+</div>
+
+<div>
+<div class="card quiet"><h2>What we know</h2>
+{% for f in findings %}<div class="kn"><span class="pill sev-{{ f.severity }}">{{ f.severity }}</span> {{ f.title }}</div>{% else %}<p class="muted">Nothing confirmed yet.</p>{% endfor %}</div>
+<div class="card quiet"><h2>What we are doing now</h2>
+{% if open_q %}<ul class="small">{% for q in open_q %}<li>{{ q.qid }} {{ q.title }}</li>{% endfor %}</ul>{% else %}<p class="small muted">Investigation questions answered. Remaining work is remediation.</p>{% endif %}</div>
+{% if queue|length > 1 %}<div class="card quiet"><h2>Coming up</h2><ol class="small">{% for d in queue if not current or d.did != current.did %}<li><a href="?d={{ d.did }}">{{ d.title }}</a>{% if d.state == 'DEFERRED' %} <span class="muted">(deferred)</span>{% endif %}</li>{% endfor %}</ol></div>{% endif %}
+<div class="card quiet"><h2>Next update</h2><p class="small">{{ next_update }} UTC, or sooner if something changes.</p></div>
+</div></div>
+{% endblock %}

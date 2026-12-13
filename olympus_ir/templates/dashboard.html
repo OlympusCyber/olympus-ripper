@@ -20,6 +20,10 @@
 {% if unanswered %}{% set _ = nxt.append(('Answer ' ~ unanswered|length ~ ' day-one questions (out-of-band channel, licensing, UAL, expected tools, egress IPs, holds)', '/e/' ~ case.id ~ '/intake')) %}{% endif %}
 {% for c in s.creds.values() if c.state not in ('VERIFIED','REVOKED') %}{% set _ = nxt.append(('Finish credential ceremony: ' ~ c.label ~ ' (' ~ c.state|title ~ ')', '/e/' ~ case.id ~ '/creds/' ~ c.cred_id)) %}{% endfor %}
 {% if not s.questions %}{% set _ = nxt.append(('Ask the first question', '/e/' ~ case.id ~ '/questions')) %}{% endif %}
+{% set waiting = s.decisions.values()|selectattr('state','in',['PENDING','DEFERRED'])|list %}
+{% if waiting %}{% set _ = nxt.append(('Walk the client through ' ~ waiting|length ~ ' decision(s) waiting for approval', '/e/' ~ case.id ~ '/brief')) %}{% endif %}
+{% set doing = s.decisions.values()|selectattr('state','equalto','APPROVED')|list %}
+{% if doing %}{% set _ = nxt.append(('Confirm ' ~ doing|length ~ ' approved step(s) are done', '/e/' ~ case.id ~ '/brief')) %}{% endif %}
 {% if not last_status %}{% set _ = nxt.append(('Publish status update 1', '/e/' ~ case.id ~ '/status')) %}{% endif %}
 {% if nxt %}<ol class="ceremony">{% for t, u in nxt %}<li><a href="{{ u }}">{{ t }}</a></li>{% endfor %}</ol>{% else %}<p class="muted">Nothing blocking. Keep asking questions.</p>{% endif %}
 </div>

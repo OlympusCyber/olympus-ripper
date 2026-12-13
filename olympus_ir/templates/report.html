@@ -52,6 +52,14 @@
 {% for eid in f.evidence %}{% set e = s.evidence[eid] %}<tr><td>{{ eid }}</td><td class="small">{{ e.source_name }}<br>{{ e.collection }}</td><td class="small">{{ e.ts[:16].replace('T',' ') }} UTC<br>{{ e.actor }}</td><td>{{ e.cred_id or 'n/a' }}</td><td class="hash">{{ f.evidence_hashes[eid] }}</td></tr>{% endfor %}</table>{% endif %}
 {% else %}<p>None.</p>{% endfor %}
 
+{% if s.decisions %}<div class="h1">Remediation decisions</div>
+<p>Each recommended step was put to the client as a choice, with the trade-offs stated. The choice, who approved it and when are signed into the ledger.</p>
+<table><tr><th>ID</th><th>Decision</th><th>Client's choice</th><th>Approved</th><th>Status</th></tr>
+{% for d in s.decisions.values() %}<tr><td style="white-space:nowrap">{{ d.did }}{% if d.fid %}<br><span class="small muted">{{ d.fid }}</span>{% endif %}</td><td>{{ d.title }}</td>
+<td class="small">{% if d.approval %}{{ d.approval.choice_label }}{% if not d.approval.followed_recommendation %}<br><b>Alternative to our recommendation:</b> {{ (d.options|selectattr('key','equalto',d.recommended)|first).label }}{% endif %}{% else %}<b>Our recommendation:</b> {{ (d.options|selectattr('key','equalto',d.recommended)|first).label }}{% endif %}</td>
+<td class="small">{% if d.approval %}{{ d.approval.approved_by }}{{ ', ' ~ d.approval.approved_role if d.approval.approved_role }}<br>{{ d.approval.ts[:16].replace('T',' ') }} UTC, {{ d.approval.channel|lower }}<br>ledger #{{ d.approval.seq }}{% else %}n/a{% endif %}</td>
+<td>{% if d.state == 'DONE' %}<span class="pill ok">Done</span>{% elif d.state == 'APPROVED' %}<span class="pill">In progress</span>{% else %}<span class="pill warn">Awaiting decision</span>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
+
 {% if chain %}<div class="h1">4. Attack chain</div>
 <table><tr><th>Stage</th><th>Assessment</th><th>Evidence</th></tr>
 {% for c in chain %}<tr><td>{{ c.stage|replace('_',' ')|title }}</td><td><span class="pill {{ {'OBSERVED':'bad','WEAK':'warn','NOT OBSERVED':'ok'}.get(c.status,'') }}">{{ c.status }}</span></td><td class="small">{{ c.evidence|join(', ') or 'n/a' }}</td></tr>{% endfor %}</table>

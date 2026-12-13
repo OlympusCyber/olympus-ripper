@@ -4,7 +4,20 @@
 <p class="lead">A finding must cite evidence. The SHA-256 of every cited record is frozen into the finding when it is written.</p></div></div>
 {% for f in s.findings.values() %}<div class="card"><div class="between"><h2 style="margin:0">{{ f.fid }} | {{ f.title }}</h2><span class="pill sev-{{ f.severity }}">{{ f.severity }}</span></div>
 <p>{{ f.statement }}</p>{% if f.recommendation %}<p class="small"><b>Recommendation:</b> {{ f.recommendation }} {% if f.owner %}| <b>Owner:</b> {{ f.owner }}{% endif %} {% if f.due %}| <b>Due:</b> {{ f.due }}{% endif %}</p>{% endif %}
-<p class="small">Evidence: {% for e in f.evidence %}<a href="/e/{{ case.id }}/evidence/{{ e }}">{{ e }}</a> <span class="hash">{{ f.evidence_hashes[e][:12] }}</span>{{ ', ' if not loop.last }}{% endfor %} | ledger #{{ f.seq }}</p></div>{% endfor %}
+<p class="small">Evidence: {% for e in f.evidence %}<a href="/e/{{ case.id }}/evidence/{{ e }}">{{ e }}</a> <span class="hash">{{ f.evidence_hashes[e][:12] }}</span>{{ ', ' if not loop.last }}{% endfor %} | ledger #{{ f.seq }}</p>
+{% set fd = s.decisions.values()|selectattr('fid','equalto',f.fid)|list %}
+{% if fd %}<p class="small"><b>Decisions put to the client:</b> {% for d in fd %}<a href="/e/{{ case.id }}/brief?d={{ d.did }}">{{ d.did }} {{ d.title }}</a> ({{ d.state|lower }}){{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+{% if not s.closed %}<form method="post" action="/e/{{ case.id }}/decisions" class="donef"><input type="hidden" name="fid" value="{{ f.fid }}">
+<select name="template">{% for k, d in lib.items() %}<option value="{{ k }}">{{ d.title }}</option>{% endfor %}</select>
+<button class="btn sm">{{ icon('decide') }} Put to client as a decision</button></form>{% endif %}</div>{% endfor %}
+{% if not s.closed %}<div class="card"><h2>Custom decision</h2><p class="small muted">For a step the library does not cover. One option per line as "Option | trade-off". Put the recommended option first.</p>
+<form method="post" action="/e/{{ case.id }}/decisions"><input type="hidden" name="template" value="custom">
+<div class="grid g3" style="gap:12px"><div><label>Decision</label><input type="text" name="title" required></div>
+<div><label>Linked finding</label><select name="fid"><option value="">None</option>{% for f in s.findings.values() %}<option value="{{ f.fid }}">{{ f.fid }} {{ f.title }}</option>{% endfor %}</select></div>
+<div><label>Owner</label><input type="text" name="owner" placeholder="Client IT"></div></div>
+<label>Why it matters</label><input type="text" name="why">
+<label>Options</label><textarea name="options" placeholder="Do it now | short outage&#10;Do it this weekend | exposure until then&#10;Accept the risk | ..."></textarea>
+<div class="actions"><button class="btn">{{ icon('decide') }} Propose decision</button></div></form></div>{% endif %}
 {% if not s.closed %}<div class="card feature"><h2>New finding</h2><form method="post" action="/e/{{ case.id }}/findings">
 <div class="grid g2" style="gap:12px"><div><label>Title (so what)</label><input type="text" name="title" required placeholder="Attacker controlled the CFO mailbox for 41 hours"></div>
 <div><label>Severity</label><select name="severity">{% for v in severities %}<option>{{ v }}</option>{% endfor %}</select></div></div>

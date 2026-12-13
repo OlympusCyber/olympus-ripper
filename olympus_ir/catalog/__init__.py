@@ -107,5 +107,14 @@ def auto_verdict(source: dict, inputs: dict, rows: int, error: str | None) -> tu
 
 
 @lru_cache
+def decisions() -> dict:
+    """Remediation decision library, keyed by id. Recommended option first."""
+    out = {}
+    for d in yaml.safe_load((HERE / "decisions.yaml").read_text()):
+        d["options"] = sorted(d["options"], key=lambda o: not o.get("recommended"))
+        out[d["id"]] = d
+    return out
+
+
 def intake_questions() -> list[dict]:
     return yaml.safe_load((HERE / "intake_questions.yaml").read_text())["questions"]

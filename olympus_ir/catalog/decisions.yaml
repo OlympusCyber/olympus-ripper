@@ -1,0 +1,123 @@
+# Remediation decisions offered to the client.
+# Each decision gives a choice: the recommended option first, then the alternatives
+# with the trade-off stated plainly. The client's choice, who approved it and when
+# are written to the signed ledger. No client names here.
+
+- id: revoke-sessions
+  title: Cut the attacker's access to the account
+  category: contain
+  owner: Client IT
+  why: The attacker holds a valid session. A password reset alone does not end it; sessions and refresh tokens must be revoked.
+  options:
+    - key: now
+      label: Revoke all sessions, reset password and re-register MFA now
+      tradeoff: The user is signed out of every device for about 15 minutes.
+      recommended: true
+    - key: eod
+      label: Do it at end of business today
+      tradeoff: Attacker keeps access for the rest of the day.
+    - key: monitor
+      label: Leave access in place and monitor
+      tradeoff: Only for a deliberate watch under counsel direction. Attacker can keep reading and sending mail.
+
+- id: remove-inbox-rule
+  title: Remove the attacker's inbox rule
+  category: contain
+  owner: Client IT
+  why: The rule hides payment-related email from the user, which is how the fraud is concealed.
+  options:
+    - key: remove
+      label: Export the rule as evidence, then remove it
+      tradeoff: None. We keep a hashed copy before deletion.
+      recommended: true
+    - key: disable
+      label: Disable it but keep it in place
+      tradeoff: Reversible, but an attacker with access could re-enable it.
+    - key: leave
+      label: Leave it in place for now
+      tradeoff: Finance email stays hidden from the user.
+
+- id: block-ip
+  title: Block the attacker's IP addresses
+  category: contain
+  owner: Client IT
+  why: Blocking stops reuse of the same infrastructure against other accounts.
+  options:
+    - key: both
+      label: Block in Conditional Access and at the firewall
+      tradeoff: None expected; the addresses are hosting providers with no business use.
+      recommended: true
+    - key: ca
+      label: Block in Conditional Access only
+      tradeoff: Covers Microsoft 365 sign-ins, not other exposed services.
+    - key: none
+      label: Do not block
+      tradeoff: Attacker can retry from the same addresses.
+
+- id: payment-callback
+  title: Verify payment and banking changes
+  category: business
+  owner: Finance
+  why: Account takeovers of finance users usually aim to redirect a payment. Changes made during the exposure window may be fraudulent.
+  options:
+    - key: callback
+      label: Call back every payment or bank-detail change since the first malicious sign-in, using a known number
+      tradeoff: Finance spends a few hours on calls. Catches redirected payments before they settle.
+      recommended: true
+    - key: pending
+      label: Review pending payments only
+      tradeoff: Payments already sent are not checked.
+    - key: none
+      label: No additional verification
+      tradeoff: A redirected payment may go unnoticed until the vendor complains.
+
+- id: notify-counsel
+  title: Bring in breach counsel and the cyber insurer
+  category: business
+  owner: Executive sponsor
+  why: The attacker read mail. Counsel decides whether any notification duty applies; most policies require prompt notice to the insurer.
+  options:
+    - key: now
+      label: Notify counsel and the insurer today
+      tradeoff: Keeps privilege and coverage options open.
+      recommended: true
+    - key: after-scope
+      label: Notify once scoping is complete
+      tradeoff: Late notice can put coverage at risk.
+    - key: no
+      label: Do not notify
+      tradeoff: Client accepts the legal and coverage risk.
+
+- id: phishing-resistant-mfa
+  title: Stop the same attack from working again
+  category: harden
+  owner: Client IT
+  why: Push or code MFA was bypassed by stealing the signed-in session. Phishing-resistant sign-in and token protection close that gap.
+  options:
+    - key: fido
+      label: Require passkeys or FIDO2 keys for finance and admin roles within 30 days
+      tradeoff: Hardware or app rollout for a small group.
+      recommended: true
+    - key: interim
+      label: Turn on token protection and sign-in risk policies now, passkeys next quarter
+      tradeoff: Faster, but leaves a gap for non-Windows devices.
+    - key: accept
+      label: Accept the risk
+      tradeoff: The same technique is likely to work again.
+
+- id: log-retention
+  title: Keep enough logs to investigate the next one
+  category: harden
+  owner: Client IT
+  why: Short retention left part of this incident unscoped.
+  options:
+    - key: ninety
+      label: Raise firewall and identity log retention to 90 days
+      tradeoff: Modest storage cost.
+      recommended: true
+    - key: thirty
+      label: Raise to 30 days
+      tradeoff: Covers most incidents, not slow ones.
+    - key: accept
+      label: Keep current retention
+      tradeoff: Future investigations may again be unable to rule things out.
