@@ -197,3 +197,7 @@ details summary { cursor: pointer; color: var(--medium); font-weight: bold; font
 .kn { padding: 6px 0; font-size: 13.5px; border-bottom: 1px solid var(--soft); }
 .kn:last-child { border-bottom: 0; }
 .bl p { margin: 0; }
+.scopes { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+.scopes a { padding: 6px 14px; border-radius: 99px; border: 1px solid var(--soft); background: #fff; font-size: 13px; font-weight: bold; color: var(--rich); }
+.scopes a.on { background: var(--rich); color: #fff; border-color: var(--rich); }
+.scopes a:hover { text-decoration: none; border-color: var(--medium); }

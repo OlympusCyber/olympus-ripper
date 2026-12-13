@@ -13,7 +13,7 @@
 <div class="h1">1. Executive summary</div>
 {% if findings %}<p>{{ findings|length }} finding(s). Most severe: <b>{{ findings[0].severity }}</b>, {{ findings[0].title }}.</p>
 <table><tr><th>ID</th><th>Finding</th><th>Severity</th><th>Owner</th><th>Due</th></tr>
-{% for f in findings %}<tr><td>{{ f.fid }}</td><td>{{ f.title }}</td><td><span class="pill sev-{{ f.severity }}">{{ f.severity }}</span></td><td>{{ f.owner or 'TBD' }}</td><td>{{ f.due or 'TBD' }}</td></tr>{% endfor %}</table>
+{% for f in findings %}<tr><td style="white-space:nowrap">{{ f.fid }}{% if f.scope %}<br><span class="small muted">{{ f.scope }}</span>{% endif %}</td><td>{{ f.title }}</td><td><span class="pill sev-{{ f.severity }}">{{ f.severity }}</span></td><td>{{ f.owner or 'TBD' }}</td><td>{{ f.due or 'TBD' }}</td></tr>{% endfor %}</table>
 {% else %}<p>No findings recorded.</p>{% endif %}
 
 <div class="h1">How we got here: work performed</div>
@@ -55,9 +55,9 @@
 {% if s.decisions %}<div class="h1">Remediation decisions</div>
 <p>Each recommended step was put to the client as a choice, with the trade-offs stated. The choice, who approved it and when are signed into the ledger.</p>
 <table><tr><th>ID</th><th>Decision</th><th>Client's choice</th><th>Approved</th><th>Status</th></tr>
-{% for d in s.decisions.values() %}<tr><td style="white-space:nowrap">{{ d.did }}{% if d.fid %}<br><span class="small muted">{{ d.fid }}</span>{% endif %}</td><td>{{ d.title }}</td>
+{% for d in s.decisions.values() %}<tr><td style="white-space:nowrap">{{ d.ref or d.did }}{% if d.scope %}<br><span class="small muted">{{ d.scope }}{{ ' ' ~ d.priority if d.priority }}</span>{% endif %}{% if d.fid %}<br><span class="small muted">{{ d.fid }}</span>{% endif %}</td><td>{{ d.title }}</td>
 <td class="small">{% if d.approval %}{{ d.approval.choice_label }}{% if not d.approval.followed_recommendation %}<br><b>Alternative to our recommendation:</b> {{ (d.options|selectattr('key','equalto',d.recommended)|first).label }}{% endif %}{% else %}<b>Our recommendation:</b> {{ (d.options|selectattr('key','equalto',d.recommended)|first).label }}{% endif %}</td>
-<td class="small">{% if d.approval %}{{ d.approval.approved_by }}{{ ', ' ~ d.approval.approved_role if d.approval.approved_role }}<br>{{ d.approval.ts[:16].replace('T',' ') }} UTC, {{ d.approval.channel|lower }}<br>ledger #{{ d.approval.seq }}{% else %}n/a{% endif %}</td>
+<td class="small">{% if d.approval and d.approval.channel == 'Imported' %}Status carried from the source register; approver not recorded{% elif d.approval %}{{ d.approval.approved_by }}{{ ', ' ~ d.approval.approved_role if d.approval.approved_role }}<br>{{ d.approval.ts[:16].replace('T',' ') }} UTC, {{ d.approval.channel|lower }}<br>ledger #{{ d.approval.seq }}{% else %}n/a{% endif %}</td>
 <td>{% if d.state == 'DONE' %}<span class="pill ok">Done</span>{% elif d.state == 'APPROVED' %}<span class="pill">In progress</span>{% else %}<span class="pill warn">Awaiting decision</span>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
 
 {% if chain %}<div class="h1">4. Attack chain</div>

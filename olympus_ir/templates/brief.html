@@ -5,10 +5,14 @@
 <p class="lead">{{ m.client }} | as of {{ now }} UTC | prepared by {{ m.lead }} | next update {{ next_update }} UTC</p></div>
 <div>{% if integrity.ok %}<span class="pill ok">Every decision is signed into the ledger</span>{% endif %}</div></div>
 
+{% if scopes %}<div class="scopes"><a href="/e/{{ case.id }}/brief" class="{{ 'on' if not scope }}">All (leadership)</a>{% for sc in scopes %}<a href="?scope={{ sc|urlencode }}" class="{{ 'on' if sc == scope }}">{{ sc }}</a>{% endfor %}
+{% if scope %}<span class="small muted">Showing {{ scope }} only. Other agencies' items are not shown.</span>{% endif %}</div>{% endif %}
+{% if rollup %}<div class="card quiet"><h2>By agency</h2><table><tr><th>Agency</th><th>Decisions</th><th>Waiting</th><th>P1 waiting</th><th>Approved, in progress</th><th>Done</th><th>Containment-critical open</th></tr>
+{% for r in rollup %}<tr><td><a href="?scope={{ r.scope|urlencode }}">{{ r.scope }}</a></td><td>{{ r.total }}</td><td>{{ r.waiting }}</td><td>{% if r.p1_waiting %}<span class="pill bad">{{ r.p1_waiting }}</span>{% else %}0{% endif %}</td><td>{{ r.approved }}</td><td>{{ r.done }}</td><td>{{ r.critical_open }}</td></tr>{% endfor %}</table></div>{% endif %}
 {% if total %}<div class="dprog"><div class="between"><b>Decisions: {{ approved }} of {{ total }} made</b>
 <span class="muted small">{{ queue|length }} waiting</span></div>
 <div class="dbar"><span style="width:{{ (approved * 100 / total)|round|int }}%"></span></div>
-<div class="dsteps">{% for d in s.decisions.values() %}<a href="?d={{ d.did }}" class="dstep {{ d.state|lower }} {{ 'cur' if current and d.did == current.did }}" title="{{ d.title }}">{% if d.state in ('APPROVED','DONE') %}{{ icon('check') }}{% else %}{{ loop.index }}{% endif %}</a>{% endfor %}</div></div>{% endif %}
+<div class="dsteps">{% for d in decs %}<a href="?d={{ d.did }}{{ '&scope=' ~ scope|urlencode if scope }}" class="dstep {{ d.state|lower }} {{ 'cur' if current and d.did == current.did }}" title="{{ d.title }}">{% if d.state in ('APPROVED','DONE') %}{{ icon('check') }}{% else %}{{ loop.index }}{% endif %}</a>{% endfor %}</div></div>{% endif %}
 
 <div class="grid brief">
 <div>
@@ -20,11 +24,11 @@
 {% set f = s.findings.get(current.fid) %}
 <div class="card feature decision" id="decide">
 <div class="between"><span class="eyebrow">Decision {{ position }} of {{ queue|length }} waiting{% if current.state == 'DEFERRED' %} | deferred earlier{% endif %}</span>
-<span class="muted small">{{ current.did }} | owner: {{ current.owner }}</span></div>
+<span class="muted small">{% if current.ref %}<b>{{ current.ref }}</b> | {% endif %}{% if current.priority %}<span class="pill {{ 'bad' if current.priority == 'P1' else 'warn' if current.priority == 'P2' else '' }}">{{ current.priority }}</span> {% endif %}{{ current.scope ~ ' | ' if current.scope and not scope }}owner: {{ current.owner }}{{ ' | target ' ~ current.due if current.due }}</span></div>
 <h2 class="dq">{{ current.title }}</h2>
 {% if f %}<div class="dfind"><span class="pill sev-{{ f.severity }}">{{ f.severity }}</span> <b>{{ f.fid }}</b> {{ f.title }}</div>{% endif %}
 <p class="dwhy">{{ current.why }}</p>
-<form method="post" action="/e/{{ case.id }}/decisions/{{ current.did }}/decide">
+<form method="post" action="/e/{{ case.id }}/decisions/{{ current.did }}/decide"><input type="hidden" name="view" value="{{ scope }}">
 <div class="opts">{% for o in current.options %}
 <label class="opt {{ 'rec' if o.key == current.recommended }}"><input type="radio" name="choice" value="{{ o.key }}" {{ 'checked' if o.key == current.recommended }}>
 <span class="ol">{{ o.label }}{% if o.key == current.recommended %} <span class="pill navy">Our recommendation</span>{% endif %}</span>
@@ -35,7 +39,7 @@
 <div><label>How approved</label><select name="channel">{% for c in ['On a call','In a meeting','By email','In chat'] %}<option {{ 'selected' if c == last.channel }}>{{ c }}</option>{% endfor %}</select></div></div>
 <label>Note (optional)</label><input type="text" name="note" placeholder="Conditions, timing, who will do it">
 <div class="actions"><button class="btn">{{ icon('check') }} Approve and continue {{ icon('arrow') }}</button></div></form>
-<form method="post" action="/e/{{ case.id }}/decisions/{{ current.did }}/defer" class="defer"><input type="hidden" name="note" value="Client asked to come back to this">
+<form method="post" action="/e/{{ case.id }}/decisions/{{ current.did }}/defer" class="defer"><input type="hidden" name="view" value="{{ scope }}"><input type="hidden" name="note" value="Client asked to come back to this">
 <button class="btn ghost sm">{{ icon('pause') }} Not now, next decision</button></form>
 </div>
 {% elif total %}
@@ -46,11 +50,11 @@
 
 {% if decided %}<div class="card"><h2>Decisions made</h2>
 {% for d in decided %}{% set a = d.approval %}<div class="dmade">
-<div class="between"><div><b>{{ d.did }}</b> {{ d.title }}</div>
+<div class="between"><div><b>{{ d.ref or d.did }}</b> {{ d.title }}</div>
 <div>{% if d.state == 'DONE' %}<span class="pill ok">Done</span>{% else %}<span class="pill">Approved, in progress</span>{% endif %}</div></div>
-<div class="small"><b>Choice:</b> {{ a.choice_label }} {% if a.followed_recommendation %}<span class="pill ok">As recommended</span>{% else %}<span class="pill warn">Client chose an alternative</span>{% endif %}</div>
-<div class="small muted">Approved by {{ a.approved_by }}{{ ', ' ~ a.approved_role if a.approved_role }} | {{ a.channel }} | {{ a.ts[:16].replace('T',' ') }} UTC | ledger #{{ a.seq }}{% if a.note %} | {{ a.note }}{% endif %}</div>
-{% if d.state == 'APPROVED' and not s.closed %}<form method="post" action="/e/{{ case.id }}/decisions/{{ d.did }}/done" class="donef"><input type="text" name="note" placeholder="What was done, by whom"><button class="btn sm ghost">{{ icon('check') }} Mark done</button></form>
+<div class="small"><b>Choice:</b> {{ a.choice_label }} {% if a.channel == 'Imported' %}<span class="pill">From register, approver not recorded</span>{% elif a.followed_recommendation %}<span class="pill ok">As recommended</span>{% else %}<span class="pill warn">Client chose an alternative</span>{% endif %}</div>
+<div class="small muted">{% if a.channel == 'Imported' %}Status carried from the source register{% else %}Approved by {{ a.approved_by }}{{ ', ' ~ a.approved_role if a.approved_role }} | {{ a.channel }} | {{ a.ts[:16].replace('T',' ') }} UTC {% endif %} | ledger #{{ a.seq }}{% if a.note %} | {{ a.note }}{% endif %}</div>
+{% if d.state == 'APPROVED' and not s.closed %}<form method="post" action="/e/{{ case.id }}/decisions/{{ d.did }}/done" class="donef"><input type="hidden" name="view" value="{{ scope }}"><input type="text" name="note" placeholder="What was done, by whom"><button class="btn sm ghost">{{ icon('check') }} Mark done</button></form>
 {% elif d.state == 'DONE' %}<div class="small muted">Done {{ d.done.ts[:16].replace('T',' ') }} UTC{{ ': ' ~ d.done.note if d.done.note }}</div>{% endif %}
 </div>{% endfor %}</div>{% endif %}
 </div>
@@ -60,7 +64,7 @@
 {% for f in findings %}<div class="kn"><span class="pill sev-{{ f.severity }}">{{ f.severity }}</span> {{ f.title }}</div>{% else %}<p class="muted">Nothing confirmed yet.</p>{% endfor %}</div>
 <div class="card quiet"><h2>What we are doing now</h2>
 {% if open_q %}<ul class="small">{% for q in open_q %}<li>{{ q.qid }} {{ q.title }}</li>{% endfor %}</ul>{% else %}<p class="small muted">Investigation questions answered. Remaining work is remediation.</p>{% endif %}</div>
-{% if queue|length > 1 %}<div class="card quiet"><h2>Coming up</h2><ol class="small">{% for d in queue if not current or d.did != current.did %}<li><a href="?d={{ d.did }}">{{ d.title }}</a>{% if d.state == 'DEFERRED' %} <span class="muted">(deferred)</span>{% endif %}</li>{% endfor %}</ol></div>{% endif %}
+{% if queue|length > 1 %}<div class="card quiet"><h2>Coming up</h2><ol class="small">{% for d in queue[:12] if not current or d.did != current.did %}<li><a href="?d={{ d.did }}{{ '&scope=' ~ scope|urlencode if scope }}">{% if d.ref %}<b>{{ d.ref }}</b> {% endif %}{{ d.title }}</a>{% if d.state == 'DEFERRED' %} <span class="muted">(deferred)</span>{% endif %}</li>{% endfor %}</ol>{% if queue|length > 12 %}<p class="small muted">and {{ queue|length - 12 }} more</p>{% endif %}</div>{% endif %}
 <div class="card quiet"><h2>Next update</h2><p class="small">{{ next_update }} UTC, or sooner if something changes.</p></div>
 </div></div>
 {% endblock %}

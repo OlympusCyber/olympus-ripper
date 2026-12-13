@@ -499,6 +499,7 @@ async def finding_add(request: Request, eid: str):
     fid = Case.next_id("F", s.findings)
     case.ledger.append("finding.added", {
         "fid": fid, "title": form["title"].strip(), "severity": form["severity"],
+        "scope": str(form.get("scope", "")).strip(),
         "statement": form["statement"].strip(), "recommendation": form.get("recommendation", "").strip(),
         "owner": form.get("owner", "").strip(), "due": form.get("due", ""),
         "evidence": ev_ids, "questions": qids,
@@ -510,11 +511,12 @@ async def finding_add(request: Request, eid: str):
 DECISION_ORDER = {"contain": 0, "business": 1, "harden": 2}
 
 
-def decision_queue(s) -> list[dict]:
-    """Pending decisions first (contain, then business, then harden), deferred last."""
+def decision_queue(s, scope: str = "") -> list[dict]:
+    """Pending first, by priority (P1 first), then contain, business, harden; deferred last."""
     rank = {"PENDING": 0, "DEFERRED": 1}
-    q = [d for d in s.decisions.values() if d["state"] in rank]
-    return sorted(q, key=lambda d: (rank[d["state"]], DECISION_ORDER.get(d.get("category"), 9), d["seq"]))
+    q = [d for d in s.decisions.values() if d["state"] in rank and (not scope or d.get("scope") == scope)]
+    return sorted(q, key=lambda d: (rank[d["state"]], d.get("priority") or "P9",
+                                    DECISION_ORDER.get(d.get("category"), 9), d["seq"]))
 
 
 @app.post("/e/{eid}/decisions")
@@ -546,8 +548,9 @@ async def decision_propose(request: Request, eid: str):
         if not title or len(options) < 2:
             raise HTTPException(400, "A decision needs a title and at least two options (recommended first)")
     did = Case.next_id("D", s.decisions)
+    extra = {k: str(form.get(k, "")).strip() for k in ("scope", "ref", "priority", "due")}
     case.ledger.append("decision.proposed", {
-        "did": did, "template": tid or "custom", "fid": fid, "title": title, "why": why,
+        **extra, "did": did, "template": tid or "custom", "fid": fid, "title": title, "why": why,
         "owner": owner, "category": cat, "options": options,
         "recommended": next((o["key"] for o in options if o.get("recommended")), options[0]["key"])},
         analyst(request))
@@ -555,34 +558,50 @@ async def decision_propose(request: Request, eid: str):
 
 
 @app.get("/e/{eid}/brief", response_class=HTMLResponse)
-def brief(request: Request, eid: str, d: str = ""):
+def brief(request: Request, eid: str, d: str = "", scope: str = ""):
+    """Status-update view with the decision queue. With a scope (an agency or business unit),
+    only that scope's findings and decisions are shown, so one audience never sees another's rows."""
     case = get_case(eid)
     s = case.state()
-    queue = decision_queue(s)
-    current = s.decisions.get(d) if d else (queue[0] if queue else None)
+    in_scope = lambda x: not scope or x.get("scope") == scope
+    decs = [x for x in s.decisions.values() if in_scope(x)]
+    queue = decision_queue(s, scope)
+    current = s.decisions.get(d) if d and d in {x["did"] for x in decs} else (queue[0] if queue else None)
     sev = {k: i for i, k in enumerate(SEVERITIES)}
-    fnd = sorted(s.findings.values(), key=lambda f: (sev.get(f["severity"], 9), f["fid"]))
-    decided = sorted([x for x in s.decisions.values() if x["state"] in ("APPROVED", "DONE")],
-                     key=lambda x: x["approval"]["seq"])
-    last = decided[-1]["approval"] if decided else {}
-    total = len(s.decisions)
+    fnd = sorted([f for f in s.findings.values() if in_scope(f)], key=lambda f: (sev.get(f["severity"], 9), f["fid"]))
+    decided = sorted([x for x in decs if x["state"] in ("APPROVED", "DONE")], key=lambda x: x["approval"]["seq"])
+    last = next((x["approval"] for x in reversed(decided) if x["approval"].get("channel") != "Imported"), {})
+    scopes = sorted({x.get("scope") for x in s.decisions.values() if x.get("scope")})
+    rollup = []
+    for sc in ([] if scope else scopes):
+        ds = [x for x in s.decisions.values() if x.get("scope") == sc]
+        rollup.append({"scope": sc, "total": len(ds), "done": sum(x["state"] == "DONE" for x in ds),
+                       "approved": sum(x["state"] == "APPROVED" for x in ds),
+                       "waiting": sum(x["state"] in ("PENDING", "DEFERRED") for x in ds),
+                       "p1_waiting": sum(x["state"] in ("PENDING", "DEFERRED") and x.get("priority") == "P1" for x in ds),
+                       "critical_open": sum(x.get("category") == "contain" and x["state"] != "DONE" for x in ds)})
     pbs = catalog.playbooks()
-    open_q = [q for q in s.questions.values() if pbs.get(q["playbook"], {}).get("category") != "CONTAIN"
+    open_q = [] if scope else [q for q in s.questions.values() if pbs.get(q["playbook"], {}).get("category") != "CONTAIN"
               and (not q["evidence"] or any(s.evidence[e].get("verdict") == "NEEDS REVIEW" for e in q["evidence"]))]
     cadence = int(s.meta.get("status_cadence_hours") or 24)
     now = _dt.datetime.now(_dt.timezone.utc)
     return page(request, "brief.html", case=case, s=s, findings=fnd, queue=queue, current=current,
-                decided=decided, total=total, last=last, open_q=open_q,
-                position=(queue.index(current) + 1 if current in queue else 0),
+                decs=decs, decided=decided, total=len(decs), last=last, open_q=open_q, scope=scope,
+                scopes=scopes, rollup=rollup, position=(queue.index(current) + 1 if current in queue else 0),
                 n_update=len(s.statuses) + 1, now=now.strftime("%Y-%m-%d %H:%M"),
                 next_update=(now + _dt.timedelta(hours=cadence)).strftime("%Y-%m-%d %H:%M"),
                 integrity=case.ledger.verify())
 
 
+def _brief_url(eid: str, scope: str) -> str:
+    from urllib.parse import quote
+    return f"/e/{eid}/brief" + (f"?scope={quote(scope)}" if scope else "")
+
+
 @app.post("/e/{eid}/decisions/{did}/decide")
 def decision_decide(request: Request, eid: str, did: str, choice: str = Form(...),
                     approved_by: str = Form(...), approved_role: str = Form(""),
-                    channel: str = Form(""), note: str = Form("")):
+                    channel: str = Form(""), note: str = Form(""), view: str = Form("")):
     case = get_case(eid)
     require_open(case)
     dec = case.state().decisions.get(did) or (_ for _ in ()).throw(HTTPException(404))
@@ -596,28 +615,28 @@ def decision_decide(request: Request, eid: str, did: str, choice: str = Form(...
         "followed_recommendation": choice == dec["recommended"],
         "approved_by": approved_by.strip(), "approved_role": approved_role.strip(),
         "channel": channel.strip(), "note": note.strip()}, analyst(request))
-    return back(f"/e/{eid}/brief")
+    return back(_brief_url(eid, view))
 
 
 @app.post("/e/{eid}/decisions/{did}/defer")
-def decision_defer(request: Request, eid: str, did: str, note: str = Form("")):
+def decision_defer(request: Request, eid: str, did: str, note: str = Form(""), view: str = Form("")):
     case = get_case(eid)
     require_open(case)
     if did not in case.state().decisions:
         raise HTTPException(404)
     case.ledger.append("decision.deferred", {"did": did, "note": note.strip()}, analyst(request))
-    return back(f"/e/{eid}/brief")
+    return back(_brief_url(eid, view))
 
 
 @app.post("/e/{eid}/decisions/{did}/done")
-def decision_done(request: Request, eid: str, did: str, note: str = Form("")):
+def decision_done(request: Request, eid: str, did: str, note: str = Form(""), view: str = Form("")):
     case = get_case(eid)
     require_open(case)
     dec = case.state().decisions.get(did) or (_ for _ in ()).throw(HTTPException(404))
     if dec["state"] != "APPROVED":
         raise HTTPException(409, "Only an approved decision can be marked done")
     case.ledger.append("decision.done", {"did": did, "note": note.strip()}, analyst(request))
-    return back(f"/e/{eid}/brief")
+    return back(_brief_url(eid, view))
 
 
 # ---------------- status updates ----------------

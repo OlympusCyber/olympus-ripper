@@ -288,3 +288,20 @@ def test_decisions_approve_defer_done(client, tmp_path):
     assert "DECISION D-02" in text and "We recommend: Call back" in text and "alternative to our recommendation" in text
     rep = client.get(f"/e/{eid}/report").text
     assert "Remediation decisions" in rep and "Awaiting decision" in rep and "Pat CEO" in rep
+
+
+def test_brief_scope_isolates_agencies(client, tmp_path):
+    """An agency's briefing shows only that agency's findings and decisions."""
+    eid = _open(client)
+    for sc, title in (("HPD", "Police step"), ("DWS", "Water step")):
+        client.post(f"/e/{eid}/decisions", data={"template": "custom", "title": title, "scope": sc, "ref": f"{sc}-01",
+                                                 "priority": "P1", "options": "Do it | fast\nDo not | slow"})
+        client.post(f"/e/{eid}/findings", data={"title": f"{sc} finding", "severity": "High", "statement": "x", "scope": sc})
+    hpd = client.get(f"/e/{eid}/brief?scope=HPD").text
+    assert "Police step" in hpd and "HPD finding" in hpd
+    assert "Water step" not in hpd and "DWS finding" not in hpd
+    allv = client.get(f"/e/{eid}/brief").text
+    assert "By agency" in allv and "Police step" in allv
+    r = client.post(f"/e/{eid}/decisions/D-01/decide", data={"choice": "o1", "approved_by": "Chief", "view": "HPD"},
+                    follow_redirects=False)
+    assert r.headers["location"].endswith("/brief?scope=HPD")
