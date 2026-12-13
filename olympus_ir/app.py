@@ -339,6 +339,7 @@ def question(request: Request, eid: str, qid: str):
             rendered["rendered"] = catalog.render(src["path"], q["inputs"], odata=True)
         rendered.update(_source_status(s, src))
         rendered["evidence"] = [s.evidence[e] for e in q["evidence"] if s.evidence[e].get("source_id") == src["id"]]
+        rendered["lessons"] = catalog.lessons_for(src, pb.get("id", ""))
         sources.append(rendered)
     return page(request, "question.html", case=case, s=s, q=q, pb=pb, sources=sources)
 
@@ -371,14 +372,15 @@ def question_run(request: Request, eid: str, qid: str, source_id: str):
     raw = json.dumps(payload, indent=2, default=str).encode()
     blob = case.store_blob(raw, "json")
     rows = (result or {}).get("rows", 0)
+    verdict, reason = catalog.auto_verdict(src, q["inputs"], rows, error)
     eid_ = Case.next_id("E", s.evidence, 4)
     case.ledger.append("evidence.added", {
         "eid": eid_, "qid": qid, "source_id": source_id, "source_name": src["name"], "tool": src["tool"],
         "method": src["method"], "collection": "connector", "cred_id": st["cred"]["cred_id"],
         "query": (result or {}).get("request", {}).get("query") or (result or {}).get("request", {}).get("path")
                  or catalog.render(src.get("query") or src.get("path", ""), q["inputs"]),
-        "rows": rows, "error": error, "verdict": "NEEDS REVIEW" if rows else ("NEEDS REVIEW" if error else "NOT FOUND"),
-        "notes": "Collected by connector" + (f"; error: {error[:200]}" if error else ""),
+        "rows": rows, "error": error, "verdict": verdict, "verdict_reason": reason, "stage": src.get("stage", ""),
+        "notes": f"Collected by connector. {reason}" + (f"; error: {error[:200]}" if error else ""),
         "filename": f"{qid}-{source_id}.json", **blob}, analyst(request))
     return back(f"/e/{eid}/q/{qid}#src-{source_id}")
 
@@ -410,7 +412,7 @@ async def evidence_manual(request: Request, eid: str, qid: str, source_id: str =
         "tool": src["tool"], "method": src["method"], "collection": "manual",
         "cred_id": st["cred"]["cred_id"] if st["cred"] else "",
         "query": query or catalog.render(src.get("query") or src.get("path", ""), q["inputs"]),
-        "rows": rows, "verdict": verdict if verdict in VERDICTS else "NEEDS REVIEW",
+        "rows": rows, "verdict": verdict if verdict in VERDICTS else "NEEDS REVIEW", "stage": src.get("stage", ""),
         "notes": notes, "filename": fname, **blob}, analyst(request))
     return back(f"/e/{eid}/q/{qid}#src-{source_id}")
 
@@ -525,9 +527,44 @@ def report(request: Request, eid: str):
     s = case.state()
     sev = {k: i for i, k in enumerate(SEVERITIES)}
     fnd = sorted(s.findings.values(), key=lambda f: (sev.get(f["severity"], 9), f["fid"]))
+    chain, gaps = coverage(s)
     return page(request, "report.html", case=case, s=s, findings=fnd, tools=catalog.tools(),
+                chain=chain, gaps=gaps,
                 integrity=case.ledger.verify(), blobs=case.verify_blobs(),
                 generated=_dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"))
+
+
+def coverage(s) -> tuple[list[dict], list[dict]]:
+    """Attack-chain rollup and coverage gaps across all opened questions."""
+    rank = {"OBSERVED": 3, "WEAK": 2, "NOT OBSERVED": 1, "NOT COVERED": 0}
+    by_v = {"CONFIRMED": "OBSERVED", "PARTIAL": "WEAK", "NEEDS REVIEW": "WEAK", "NOT FOUND": "NOT OBSERVED"}
+    chain = {st: {"stage": st, "status": "NOT COVERED", "evidence": []} for st in catalog.STAGES}
+    gaps = []
+    pbs = catalog.playbooks()
+    has_ir = False
+    for q in s.questions.values():
+        pb = pbs.get(q["playbook"], {})
+        has_ir = has_ir or pb.get("category") == "IR"
+        for src in pb.get("sources", []):
+            evs = [s.evidence[e] for e in q["evidence"] if s.evidence[e].get("source_id") == src["id"]]
+            enabled = s.tools.get(src["tool"], {}).get("enabled", False)
+            st = src.get("stage")
+            for ev in evs:
+                mapped = by_v.get(ev.get("verdict"))
+                if st in chain and mapped and rank[mapped] > rank[chain[st]["status"]]:
+                    chain[st]["status"] = mapped
+                if st in chain and mapped:
+                    chain[st]["evidence"].append(ev["eid"])
+            reason = None
+            if not enabled:
+                reason = "Tool not owned or not in scope"
+            elif not evs:
+                reason = "Not collected"
+            elif all(ev.get("verdict") in ("SKIPPED", "RETENTION LAPSED") for ev in evs):
+                reason = "; ".join(sorted({ev.get("verdict_reason") or ev.get("verdict") for ev in evs}))
+            if reason:
+                gaps.append({"qid": q["qid"], "source": src["name"], "tool": src["tool"], "reason": reason})
+    return (list(chain.values()) if has_ir else []), gaps
 
 
 @app.post("/e/{eid}/close")

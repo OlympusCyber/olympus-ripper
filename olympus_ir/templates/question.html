@@ -8,7 +8,7 @@
 {% for src in sources %}
 <div class="card src {{ 'ready' if src.enabled }}" id="src-{{ src.id }}">
 <div class="between"><div><h2 style="margin-bottom:4px">{{ src.name }}</h2>
-<span class="pill">{{ src.tool_label }}</span> <span class="pill">{{ src.method|replace('_',' ') }}</span>
+<span class="pill">{{ src.tool_label }}</span>{% if src.stage %} <span class="pill navy">{{ src.stage|replace('_',' ') }}</span>{% endif %} <span class="pill">{{ src.method|replace('_',' ') }}</span>
 {% if not src.enabled %}<span class="pill warn">Tool not in intake</span>{% elif src.cred %} {{ cpill(src.cred.state) }} <span class="muted">{{ src.cred.cred_id }}</span>{% endif %}</div>
 <div class="actions" style="margin:0">
 {% if src.rendered %}<button class="btn ghost sm" data-copy="qry-{{ src.id }}">{{ icon('copy') }} Copy</button>{% endif %}
@@ -16,6 +16,8 @@
 <form method="post" action="/e/{{ case.id }}/q/{{ q.qid }}/run/{{ src.id }}"><button class="btn sm" {{ '' if src.runnable else 'disabled' }} title="{{ 'Runs through the Key Vault signed identity' if src.runnable else 'Needs a VERIFIED credential' }}">{{ icon('play') }} Run</button></form>{% endif %}
 </div></div>
 {% if src.rendered %}<pre class="query" id="qry-{{ src.id }}">{{ src.rendered }}</pre>{% endif %}
+{% if src.lessons %}<details class="lessons"><summary>Lessons learned ({{ src.lessons|length }})</summary><ul class="small">
+{% for l in src.lessons %}<li><span class="pill">{{ l.category|replace('_',' ') }}</span> {{ l.lesson }}</li>{% endfor %}</ul></details>{% endif %}
 
 {% if src.evidence %}<table style="margin:10px 0"><tr><th>Evidence</th><th>Collected</th><th>Rows</th><th>Verdict</th><th>SHA-256</th><th></th></tr>
 {% for e in src.evidence %}<tr><td><a href="/e/{{ case.id }}/evidence/{{ e.eid }}">{{ e.eid }}</a><div class="muted">{{ e.collection }}{% if e.cred_id %} via {{ e.cred_id }}{% endif %}</div></td>

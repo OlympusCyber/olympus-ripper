@@ -146,3 +146,48 @@ def test_keyvault_signed_assertion(monkeypatch):
     assert claims["iss"] == claims["sub"] == "app1" and claims["aud"].endswith("/t1/oauth2/v2.0/token")
     key.public_key().verify(base64.urlsafe_b64decode(pad(sig)), f"{h}.{c}".encode(), padding.PKCS1v15(), hashes.SHA256())
     assert seen["key_id"] == "https://kv/keys/k/1"
+
+
+def test_auto_verdict_rules():
+    from olympus_ir.catalog import auto_verdict
+    src = {"method": "graph_hunting"}
+    assert auto_verdict(src, {"days": "7"}, 0, None)[0] == "NOT FOUND"
+    assert auto_verdict(src, {"days": "45"}, 0, None)[0] == "RETENTION LAPSED"
+    assert auto_verdict(src, {"days": "45"}, 3, None)[0] == "NEEDS REVIEW"
+    assert auto_verdict(src, {"days": "7"}, 0, "HTTP 403 from graph.microsoft.com")[0] == "SKIPPED"
+    assert auto_verdict({"method": "graph_rest"}, {"days": "90"}, 0, None)[0] == "NOT FOUND"
+
+
+def test_lessons_attach_and_are_sanitized():
+    import re
+    from olympus_ir import catalog
+    pbs = catalog.playbooks()
+    src = next(s for s in pbs["ir-bec-account-takeover"]["sources"] if s["id"] == "h01-signins")
+    ids = {l["id"] for l in catalog.lessons_for(src, "ir-bec-account-takeover")}
+    assert "L-KQL-01" in ids and "L-VER-01" in ids
+    text = open(catalog.HERE / "lessons.yaml").read()
+    assert not re.search(r"\b\d{1,3}(\.\d{1,3}){3}\b", text), "no IPs in lessons"
+    assert "@" not in text, "no email addresses in lessons"
+
+
+def test_every_playbook_valid():
+    from olympus_ir import catalog
+    tools = catalog.tools()
+    for pid, pb in catalog.playbooks().items():
+        for src in pb["sources"]:
+            assert src["tool"] in tools, (pid, src["id"])
+            assert src["method"] in ("graph_hunting", "graph_rest", "manual"), (pid, src["id"])
+            assert src.get("query") or src.get("path"), (pid, src["id"])
+            if pb["category"] == "IR":
+                assert src.get("stage") in catalog.STAGES, (pid, src["id"])
+
+
+def test_report_chain_and_gaps(client, tmp_path):
+    eid = _open(client)
+    client.post(f"/e/{eid}/intake", data={"tool_m365": "on", "tool_defender": "on"})
+    client.post(f"/e/{eid}/questions", data={"playbook": "ir-phish-click-user", "in_user": "u@x.com", "in_days": "3"})
+    client.post(f"/e/{eid}/q/Q-01/evidence", data={"source_id": "signins", "verdict": "CONFIRMED", "pasted": "x"})
+    r = client.get(f"/e/{eid}/report").text
+    assert "Attack chain" in r and "OBSERVED" in r and "Coverage gaps" in r
+    assert "Tool not owned or not in scope" in r  # umbrella/palo alto sources
+    assert "Lessons learned" in client.get(f"/e/{eid}/q/Q-01").text

@@ -16,6 +16,7 @@ pre_analysis:
   - Any new user that signs in from this IP becomes a user pivot and gets its own phishing-user question.
 sources:
   - id: signins-all-users
+    stage: identity_compromise
     tool: defender
     name: Every user who signed in from this IP
     method: graph_hunting
@@ -28,6 +29,7 @@ sources:
                   Apps=make_set(Application), Errors=make_set(ErrorCode) by AccountUpn, Country, City
       | order by First asc
   - id: cloudapp
+    stage: actions_on_objectives
     tool: defender
     name: Cloud app activity from this IP
     method: graph_hunting
@@ -38,6 +40,7 @@ sources:
       | summarize Count=count(), First=min(Timestamp), Last=max(Timestamp) by AccountId, ActionType, Application
       | order by First asc
   - id: endpoint-net
+    stage: hands_on_keyboard
     tool: defender
     name: Endpoints that connected to this IP
     method: graph_hunting
@@ -50,16 +53,19 @@ sources:
       | order by Timestamp asc
       | take 500
   - id: entra-signins-ip
+    stage: identity_compromise
     tool: m365
     name: Entra sign-in log for this IP (Graph)
     method: graph_rest
     path: "/auditLogs/signIns?$filter=ipAddress eq '{{ip}}' and createdDateTime ge {{since}}&$top=500"
   - id: firewall
+    stage: hands_on_keyboard
     tool: palo_alto
     name: Firewall sessions with this IP
     method: manual
     query: "Monitor > Logs > Traffic. Filter: ( addr in {{ip}} ). Last {{days}} days. Export CSV and upload."
   - id: crowdstrike
+    stage: hands_on_keyboard
     tool: crowdstrike
     name: Falcon network events with this IP
     method: manual

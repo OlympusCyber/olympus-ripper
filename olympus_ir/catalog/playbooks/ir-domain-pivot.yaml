@@ -12,6 +12,7 @@ pre_analysis:
   - Look for lookalike variants of the client's own domain and of key vendors.
 sources:
   - id: recipients
+    stage: initial_access
     tool: defender
     name: Recipients of mail from this domain
     method: graph_hunting
@@ -23,6 +24,7 @@ sources:
       | order by Timestamp desc
       | take 500
   - id: clicks
+    stage: initial_access
     tool: defender
     name: Clicks on URLs in this domain
     method: graph_hunting
@@ -34,6 +36,7 @@ sources:
       | order by Timestamp desc
       | take 500
   - id: endpoint-dns
+    stage: hands_on_keyboard
     tool: defender
     name: Endpoints that resolved or connected to this domain
     method: graph_hunting
@@ -45,6 +48,7 @@ sources:
       | order by Timestamp asc
       | take 500
   - id: dns
+    stage: hands_on_keyboard
     tool: umbrella
     name: DNS lookups for this domain
     method: manual

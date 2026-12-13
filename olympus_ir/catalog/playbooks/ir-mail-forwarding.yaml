@@ -11,6 +11,7 @@ pre_analysis:
   - Current state comes from Exchange; history comes from CloudAppEvents or UAL.
 sources:
   - id: rule-changes
+    stage: persistence
     tool: defender
     name: Rule and forwarding changes, all users
     method: graph_hunting
@@ -22,6 +23,7 @@ sources:
       | order by Timestamp desc
       | take 500
   - id: forwarding-state
+    stage: persistence
     tool: m365
     name: Current forwarding configuration (Exchange)
     method: manual

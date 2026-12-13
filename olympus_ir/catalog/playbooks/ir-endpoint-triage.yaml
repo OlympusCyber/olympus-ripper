@@ -12,6 +12,7 @@ pre_analysis:
   - Record the client approver for agent deployment in the ceremony notes.
 sources:
   - id: velo-triage
+    stage: hands_on_keyboard
     tool: velociraptor
     name: Triage collection
     method: manual
@@ -19,6 +20,7 @@ sources:
       Collect on {{host}}: Windows.KapeFiles.Targets (KapeTriage), Windows.System.Pslist,
       Windows.Network.Netstat, Windows.EventLogs.EvtxHunter. Download the collection zip and upload it.
   - id: ripper
+    stage: persistence
     tool: velociraptor
     name: Olympus Ripper parse of collected hives
     method: manual
@@ -26,6 +28,7 @@ sources:
       oripper volume <extracted collection path> -f json -o {{host}}-ripper.json
       Upload {{host}}-ripper.json
   - id: mde-process
+    stage: hands_on_keyboard
     tool: defender
     name: Process activity (Defender)
     method: graph_hunting

@@ -26,21 +26,30 @@
 {% for eid in f.evidence %}{% set e = s.evidence[eid] %}<tr><td>{{ eid }}</td><td class="small">{{ e.source_name }}<br>{{ e.collection }}</td><td class="small">{{ e.ts[:16].replace('T',' ') }} UTC<br>{{ e.actor }}</td><td>{{ e.cred_id or 'n/a' }}</td><td class="hash">{{ f.evidence_hashes[eid] }}</td></tr>{% endfor %}</table>
 {% else %}<p>None.</p>{% endfor %}
 
-<div class="h1">4. Questions investigated</div>
+{% if chain %}<div class="h1">4. Attack chain</div>
+<table><tr><th>Stage</th><th>Assessment</th><th>Evidence</th></tr>
+{% for c in chain %}<tr><td>{{ c.stage|replace('_',' ')|title }}</td><td><span class="pill {{ {'OBSERVED':'bad','WEAK':'warn','NOT OBSERVED':'ok'}.get(c.status,'') }}">{{ c.status }}</span></td><td class="small">{{ c.evidence|join(', ') or 'n/a' }}</td></tr>{% endfor %}</table>
+<p class="small">OBSERVED = confirmed evidence. WEAK = partial or unreviewed. NOT OBSERVED = searched within retention, nothing found. NOT COVERED = no usable data.</p>{% endif %}
+
+<div class="h1">{{ '5' if chain else '4' }}. Questions investigated</div>
 <table><tr><th>ID</th><th>Question</th><th>Inputs</th><th>Evidence and verdicts</th></tr>
 {% for q in s.questions.values() %}<tr><td>{{ q.qid }}</td><td>{{ q.title }}</td><td class="small">{{ q.detail }}</td><td class="small">{% for eid in q.evidence %}{% set e = s.evidence[eid] %}{{ eid }} {{ e.source_name }}: {{ e.verdict }}<br>{% endfor %}</td></tr>{% endfor %}</table>
 
-<div class="h1">5. Indicators</div>
+<div class="h1">Indicators</div>
 {% if s.pivots %}<table><tr><th>Type</th><th>Value</th><th>Note</th><th>Source evidence</th></tr>{% for p in s.pivots.values() %}<tr><td>{{ p.type }}</td><td>{{ p.value }}</td><td class="small">{{ p.note }}</td><td>{{ p.from_eid or 'n/a' }}</td></tr>{% endfor %}</table>{% else %}<p>None recorded.</p>{% endif %}
 
-<div class="h1">6. Credential custody</div>
+<div class="h1">Coverage gaps</div>
+<p>Where data was unavailable, findings are limited accordingly. Absence of evidence is not stated as evidence of absence.</p>
+{% if gaps %}<table><tr><th>Question</th><th>Source</th><th>Reason</th></tr>{% for g in gaps %}<tr><td>{{ g.qid }}</td><td>{{ g.source }}</td><td class="small">{{ g.reason }}</td></tr>{% endfor %}</table>{% else %}<p>None recorded.</p>{% endif %}
+
+<div class="h1">Credential custody</div>
 <p>Admin access was used once per tool to create a dedicated read-only identity. Where supported, the private key was generated non-exportable in an HSM and every use is recorded in the client's own sign-in logs.</p>
 <table><tr><th>ID</th><th>Tool</th><th>Provided by</th><th>Identity</th><th>Uses</th><th>Final state</th></tr>
 {% for c in s.creds.values() %}<tr><td>{{ c.cred_id }}</td><td>{{ tools[c.tool].label }}</td><td class="small">{{ c.intake.provided_by if c.intake else 'n/a' }}<br>{{ c.intake.channel if c.intake }}</td>
 <td class="hash">{% if c.identity and c.identity.receipt %}App {{ c.identity.receipt.AppId }}<br>Cert {{ c.identity.receipt.CertThumbprint }}<br>Non-exportable: {{ not c.identity.receipt.KeyExportable }}{% elif c.identity %}{{ c.identity.vault_ref }}{% endif %}</td>
 <td>{{ c.use_count or 0 }}</td><td>{{ c.state }}</td></tr>{% endfor %}</table>
 
-<div class="h1">7. Integrity statement</div>
+<div class="h1">Integrity statement</div>
 <table><tr><th>Check</th><th>Result</th></tr>
 <tr><td>Ledger chain and signatures</td><td>{{ 'Intact' if integrity.ok else 'BROKEN at entry ' ~ integrity.broken_at ~ ': ' ~ integrity.reason }} ({{ integrity.count }} entries)</td></tr>
 <tr><td>Ledger head hash</td><td class="hash">{{ integrity.head }}</td></tr>

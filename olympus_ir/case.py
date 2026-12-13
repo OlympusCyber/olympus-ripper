@@ -28,7 +28,7 @@ from typing import Optional
 from .ledger import Ledger, SigningKey, sha256_hex, utcnow
 
 CRED_STATES = ["REQUESTED", "RECEIVED", "SCRIPT ISSUED", "PROVISIONED", "VERIFIED", "REVOKED"]
-VERDICTS = ["CONFIRMED", "NOT FOUND", "PARTIAL", "NEEDS REVIEW", "RETENTION LAPSED"]
+VERDICTS = ["CONFIRMED", "NOT FOUND", "PARTIAL", "NEEDS REVIEW", "RETENTION LAPSED", "SKIPPED"]
 SEVERITIES = ["Critical", "High", "Medium", "Low", "Informational"]
 
 

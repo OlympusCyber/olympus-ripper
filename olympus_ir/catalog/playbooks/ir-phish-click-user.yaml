@@ -16,6 +16,7 @@ pre_analysis:
   - Token replay shows as one SessionId used from more than one IP.
 sources:
   - id: mail-received
+    stage: initial_access
     tool: defender
     name: Mail delivered to the user
     method: graph_hunting
@@ -28,6 +29,7 @@ sources:
       | order by Timestamp desc
       | take 500
   - id: url-clicks
+    stage: initial_access
     tool: defender
     name: Links the user clicked
     method: graph_hunting
@@ -39,6 +41,7 @@ sources:
       | order by Timestamp desc
       | take 500
   - id: signins
+    stage: identity_compromise
     tool: defender
     name: Sign-ins by IP
     method: graph_hunting
@@ -51,6 +54,7 @@ sources:
                   by IPAddress, Country, City, UserAgent
       | order by First asc
   - id: token-replay
+    stage: identity_compromise
     tool: defender
     name: Sessions used from more than one IP
     method: graph_hunting
@@ -64,6 +68,7 @@ sources:
       | where array_length(IPList) > 1
       | order by SignInCount desc
   - id: inbox-rules
+    stage: persistence
     tool: defender
     name: Inbox rules and mailbox changes
     method: graph_hunting
@@ -77,6 +82,7 @@ sources:
       | project Timestamp, ActionType, AccountId, IPAddress, UserAgent, ObjectName, RawEventData
       | order by Timestamp desc
   - id: oauth
+    stage: persistence
     tool: defender
     name: OAuth consents
     method: graph_hunting
@@ -91,6 +97,7 @@ sources:
       | project Timestamp, ActionType, AccountId, IPAddress, UserAgent, ObjectName, RawEventData
       | order by Timestamp desc
   - id: data-access
+    stage: actions_on_objectives
     tool: defender
     name: Mail read, sent, deleted and files downloaded
     method: graph_hunting
@@ -103,21 +110,25 @@ sources:
       | summarize Count=count(), First=min(Timestamp), Last=max(Timestamp) by ActionType, IPAddress
       | order by First asc
   - id: entra-signins
+    stage: identity_compromise
     tool: m365
     name: Entra sign-in log (Graph)
     method: graph_rest
     path: "/auditLogs/signIns?$filter=userPrincipalName eq '{{user}}' and createdDateTime ge {{since}}&$top=500"
   - id: directory-changes
+    stage: persistence
     tool: m365
     name: Directory changes to the user (MFA, password, roles)
     method: graph_rest
     path: "/auditLogs/directoryAudits?$filter=targetResources/any(t:t/userPrincipalName eq '{{user}}') and activityDateTime ge {{since}}&$top=500"
   - id: dns
+    stage: hands_on_keyboard
     tool: umbrella
     name: DNS activity from the user's device
     method: manual
     query: "Umbrella > Reporting > Activity Search. Identity: the user's device. Last {{days}} days. Export CSV and upload."
   - id: firewall
+    stage: hands_on_keyboard
     tool: palo_alto
     name: Firewall traffic from the user's device
     method: manual

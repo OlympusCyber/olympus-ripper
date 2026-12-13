@@ -135,7 +135,7 @@ function Export-Results {
 $GraphRoles = @(
     "AuditLog.Read.All", "Directory.Read.All", "Policy.Read.All",
     "IdentityRiskEvent.Read.All", "SecurityEvents.Read.All",
-    "ThreatHunting.Read.All", "MailboxSettings.Read"
+    "ThreatHunting.Read.All", "MailboxSettings.Read", "UserAuthenticationMethod.Read.All"
 )
 $GraphAppId = "00000003-0000-0000-c000-000000000000"
 $ExchangeAppId = "00000002-0000-0ff1-ce00-000000000000"

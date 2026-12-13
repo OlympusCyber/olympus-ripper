@@ -21,7 +21,7 @@
 </svg>
 {%- endmacro %}
 {% macro vpill(v) -%}
-<span class="pill {{ {'CONFIRMED':'bad','NOT FOUND':'ok','PARTIAL':'warn','NEEDS REVIEW':'review','RETENTION LAPSED':'lapsed'}.get(v,'') }}">{{ v }}</span>
+<span class="pill {{ {'CONFIRMED':'bad','NOT FOUND':'ok','PARTIAL':'warn','NEEDS REVIEW':'review','RETENTION LAPSED':'lapsed','SKIPPED':''}.get(v,'') }}">{{ v }}</span>
 {%- endmacro %}
 {% macro cpill(st) -%}
 <span class="pill {{ {'VERIFIED':'ok','REVOKED':'navy','PROVISIONED':'review','REQUESTED':'warn'}.get(st,'') }}">{{ st }}</span>

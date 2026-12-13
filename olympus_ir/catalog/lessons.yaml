@@ -1,0 +1,245 @@
+# Olympus Incident Responder | Lessons Learned Knowledge Base
+# Generalized lessons from past engagements and Olympus skills.
+# NO client names, users, IPs or tenant details belong in this file.
+#
+# Matching: a lesson shows on a question source when ANY of its `match`
+# terms appears in that source's tool id, playbook id, method, or query text
+# (case-insensitive). `stage` lessons show in the report method notes.
+#
+# origin: skill:<name>  = codified in an Olympus skill from prior engagements
+#         engagement    = harvested from engagement files (anonymized)
+
+lessons:
+  # ---------------- Verdicts and coverage ----------------
+  - id: L-VER-01
+    category: verdicts
+    match: ["graph_hunting", "graph_rest", "manual"]
+    lesson: >-
+      An empty result is not proof of absence. If the window is longer than the
+      table's retention, the verdict is RETENTION LAPSED, never NOT FOUND.
+    origin: skill:powershell
+  - id: L-VER-02
+    category: verdicts
+    match: ["graph_hunting", "graph_rest"]
+    lesson: >-
+      A 403 or a missing table is a coverage gap, not a failure and not a clean
+      result. Record it as SKIPPED and list it under coverage gaps in the report.
+    origin: skill:m365-bec-hunt
+  - id: L-VER-03
+    category: reporting
+    match: ["graph_hunting", "graph_rest", "manual"]
+    lesson: >-
+      Every finding cites evidence, and the report states where missing logs limit
+      a finding. Clients, counsel and insurers ask for this first.
+    origin: skill:partner-service-catalog
+
+  # ---------------- KQL / Advanced Hunting ----------------
+  - id: L-KQL-01
+    category: data_source
+    match: ["AADSignInEventsBeta"]
+    lesson: >-
+      AADSignInEventsBeta uses Application, not AppDisplayName. ConditionalAccessStatus,
+      FailureReason, AuthenticationRequirement and UniqueTokenIdentifier do not exist
+      here and return an empty BadRequest. Use Graph signIns for Conditional Access detail.
+    origin: skill:powershell
+  - id: L-KQL-02
+    category: data_source
+    match: ["CloudAppEvents"]
+    lesson: >-
+      CloudAppEvents uses AccountId (not AccountUpn), Application (not AppName),
+      ObjectName and IPAddress as top-level columns. Do not reach into RawEventData
+      for fields that already exist as columns.
+    origin: skill:powershell
+  - id: L-KQL-03
+    category: data_source
+    match: ["CloudAppEvents"]
+    lesson: >-
+      Valid ActionTypes are exact strings. Inbox rules: New-InboxRule, Set-InboxRule,
+      UpdateInboxRules, Set-Mailbox. OAuth: "Consent to application." with the trailing
+      period. FileViewed, MessageRead and AttachmentOpen do not exist.
+    origin: skill:powershell
+  - id: L-KQL-04
+    category: data_source
+    match: ["EmailEvents", "CloudAppEvents"]
+    lesson: >-
+      Broad EmailEvents or CloudAppEvents queries time out at 300 seconds, and a
+      timeout corrupts the Graph session so every later call fails with an empty
+      BadRequest. Always add a take limit; reconnect after any timeout.
+    origin: skill:powershell
+  - id: L-KQL-05
+    category: data_source
+    match: ["dynamic(["]
+    lesson: >-
+      Compare IP lists with let X = dynamic([...]) and `in (X)`. An inline list
+      inside extend fails.
+    origin: skill:powershell
+  - id: L-KQL-06
+    category: data_source
+    match: ["DeviceProcessEvents", "DeviceNetworkEvents", "DeviceFileEvents"]
+    lesson: >-
+      Device tables are huge. Post-incident, start with ago(3d) on the affected
+      devices, not 30 days tenant-wide.
+    origin: skill:powershell
+  - id: L-KQL-07
+    category: retention
+    match: ["graph_hunting"]
+    lesson: >-
+      Advanced Hunting keeps 30 days. Anything older needs the Unified Audit Log
+      (180 days on Audit Standard, 1 year on Audit Premium / E5) or Sentinel.
+    origin: skill:powershell
+
+  # ---------------- UAL / Exchange ----------------
+  - id: L-UAL-01
+    category: data_source
+    match: ["Search-UnifiedAuditLog", "Get-Mailbox", "m365"]
+    lesson: >-
+      On macOS, ExchangeOnlineManagement connects in REST mode and does not load
+      Search-UnifiedAuditLog. Prefer CloudAppEvents via KQL; treat UAL as optional and
+      non-blocking. Do not pass -UseRPSSession unless v3 is confirmed.
+    origin: skill:powershell
+  - id: L-UAL-02
+    category: data_source
+    match: ["Search-UnifiedAuditLog", "MailItemsAccessed"]
+    lesson: >-
+      If UAL returns too few records, lower the page size (5000 to 1000 or 500),
+      confirm audit logging is on, and confirm the role: some operations need
+      Compliance Admin, not Global Reader. UAL lags 30 to 90 minutes.
+    origin: skill:powershell
+  - id: L-UAL-03
+    category: data_source
+    match: ["MailItemsAccessed"]
+    lesson: >-
+      For what the attacker read, run both UAL MailItemsAccessed (long range, raw) and
+      CloudAppEvents MailItemsAccessed (normalized, 30 days) and cross-reference.
+    origin: skill:powershell
+
+  # ---------------- Identity takeover / BEC ----------------
+  - id: L-BEC-01
+    category: ttp
+    match: ["SessionId", "token-replay"]
+    lesson: >-
+      Token replay shows as one SessionId used from more than one IP. It survives a
+      password reset; revoke sessions and refresh tokens as well.
+    origin: skill:m365-bec-hunt
+  - id: L-BEC-02
+    category: ttp
+    match: ["signins", "AADSignInEventsBeta"]
+    lesson: >-
+      Classify every sign-in IP by prevalence: seen across many users (office,
+      proxy, VPN) versus unique to the target. Unique-to-user hosting or residential
+      proxy IPs are the attacker pattern; turn them into pivots.
+    origin: skill:m365-bec-hunt
+  - id: L-BEC-03
+    category: ttp
+    match: ["inbox-rules", "InboxRule", "forwarding"]
+    lesson: >-
+      Attackers name rules with one character or punctuation and move mail to RSS
+      Feeds, Archive or Conversation History to hide replies about payments.
+      Capture the current rules snapshot as well as the change history.
+    origin: skill:m365-bec-hunt
+  - id: L-BEC-04
+    category: ttp
+    match: ["remote-tool", "QuickAssist", "email-bomb"]
+    lesson: >-
+      Email bomb followed by a Teams call from an external "help desk" and Quick
+      Assist is a common access pattern. Count remote-tool traffic as a live session
+      only when the tool's desktop process is also present; updater traffic causes
+      false positives.
+    origin: skill:m365-bec-hunt
+  - id: L-BEC-05
+    category: reporting
+    match: ["ir-bec", "ir-phish"]
+    lesson: >-
+      Roll up by attack-chain stage (initial access, identity compromise,
+      persistence, hands-on-keyboard, actions on objectives), each OBSERVED, WEAK,
+      NOT OBSERVED or NOT COVERED. Executives read this first.
+    origin: skill:m365-bec-hunt
+  - id: L-BEC-06
+    category: access
+    match: ["m365"]
+    lesson: >-
+      Do not ask the client for a tenant ID. Discover it from the sign-in or the
+      primary domain; asking wastes the first call.
+    origin: skill:m365-bec-hunt
+
+  # ---------------- GRC / evidence ----------------
+  - id: L-GRC-01
+    category: method
+    match: ["grc-"]
+    lesson: >-
+      Split exhibits into system-generated (collected by query) and manual (approved
+      policy, console exports, exceptions register, periodic review). List the manual
+      ones on day one; they are what delays the audit.
+    origin: skill:iso-control-evidence-pack
+  - id: L-GRC-02
+    category: method
+    match: ["grc-"]
+    lesson: >-
+      Where the control can be exercised safely, run a witnessed test (for example
+      browse a vendor block-test domain) and then find that test in the logs. Re-run
+      only the lookup after ingestion delay.
+    origin: skill:iso-control-evidence-pack
+  - id: L-GRC-03
+    category: method
+    match: ["grc-"]
+    lesson: >-
+      For auditor samples, record how each sample was matched (ID, then name, then
+      deleted objects) and give every "not found" or "late" result a reason code.
+    origin: skill:iso-control-evidence-pack
+
+  # ---------------- OT ----------------
+  - id: L-OT-01
+    category: safety
+    match: ["ot_scanner", "ot-"]
+    lesson: >-
+      State in the report that tooling ran read/assessment mode only, self-hosted, no
+      egress, and that in-service field devices were not actively tested. Do not
+      claim stop-work was never invoked without evidence.
+    origin: skill:ot-scan-export-to-findings
+  - id: L-OT-02
+    category: method
+    match: ["ot_scanner", "ot-"]
+    lesson: >-
+      Separate engagement scan jobs from self-test and sample jobs, exclude the
+      assessment appliance's own interface, and report zone coverage as N of M with a
+      reason for each empty zone.
+    origin: skill:ot-scan-export-to-findings
+  - id: L-OT-03
+    category: reporting
+    match: ["ot_scanner", "ot-"]
+    lesson: >-
+      Recompute every number in the report from raw files before publishing. List
+      every OS a fingerprint could be, label MAC/OUI links as inference, and confirm
+      each CVE against NVD before giving CVSS.
+    origin: skill:ot-scan-export-to-findings
+  - id: L-OT-04
+    category: ttp
+    match: ["ot_scanner", "ot-", "velociraptor"]
+    lesson: >-
+      Nearly every OT incident started at Level 3 and above: engineering
+      workstations, historians, jump hosts, AD and vendor remote access. Start there.
+    origin: skill:partner-service-catalog
+
+  # ---------------- Engagement process ----------------
+  - id: L-PRC-01
+    category: process
+    match: []
+    lesson: >-
+      One client per script, pack and VM. No other client's names, IOCs or domains
+      in any artifact.
+    origin: skill:m365-bec-hunt
+  - id: L-PRC-02
+    category: process
+    match: []
+    lesson: >-
+      Commitments that drive the status cadence: 1 hour acknowledgment, 4 hours to
+      scoping and containment direction, same-day preservation, daily status, final
+      report 10 business days after collection closes.
+    origin: skill:partner-service-catalog
+  - id: L-PRC-03
+    category: process
+    match: []
+    lesson: >-
+      Everything is a draft until Darrell approves it. Nothing goes to the client,
+      counsel or auditor directly from tooling.
+    origin: skill:m365-bec-hunt

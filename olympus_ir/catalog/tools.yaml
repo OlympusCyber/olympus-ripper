@@ -20,7 +20,8 @@ tools:
     grants: >-
       Read-only Graph application roles: AuditLog.Read.All, Directory.Read.All,
       Policy.Read.All, IdentityRiskEvent.Read.All, SecurityEvents.Read.All,
-      ThreatHunting.Read.All, MailboxSettings.Read. Optional Exchange View-Only via
+      ThreatHunting.Read.All, MailboxSettings.Read, UserAuthenticationMethod.Read.All.
+      Optional Exchange View-Only via
       Exchange.ManageAsApp.
     ceremony:
       - Client Global Admin (or Privileged Role Admin) available for a 15 minute session

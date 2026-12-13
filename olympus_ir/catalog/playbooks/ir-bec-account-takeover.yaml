@@ -1,0 +1,191 @@
+id: ir-bec-account-takeover
+title: Was this account taken over, and what did the attacker do with it?
+category: IR
+summary: >-
+  The full Olympus identity takeover / BEC hunt set (H01 to H23) for one suspect
+  account, organized by attack-chain stage. Use after the quick phishing triage
+  confirms suspicion, or straight away for a reported payment-fraud email.
+inputs:
+  - {name: user, label: Suspect UPN, required: true}
+  - {name: days, label: Lookback days, default: "7"}
+pivot_input: {type: user, input: user}
+produces_pivots: [ip, domain, url, device, user]
+pre_analysis:
+  - Run H11 (IP prevalence) early. IPs unique to this user drive every later pivot.
+  - Advanced Hunting holds 30 days. Past that, an empty result is RETENTION LAPSED.
+  - A 403 is a coverage gap. Record it and move on; every hunt is non-blocking.
+  - Containment (session revoke, password reset) changes the logs. Collect H01 to H08 first.
+sources:
+  - id: h01-signins
+    stage: identity_compromise
+    tool: defender
+    name: H01 Sign-in history
+    method: graph_hunting
+    query: |
+      AADSignInEventsBeta
+      | where Timestamp > ago({{days}}d)
+      | where AccountUpn =~ "{{user}}"
+      | project Timestamp, IPAddress, Country, City, Application, IsInteractive, ErrorCode,
+                TokenIssuerType, SessionId, UserAgent, DeviceName
+      | order by Timestamp asc
+      | take 1000
+  - id: h02-token-replay
+    stage: identity_compromise
+    tool: defender
+    name: H02 Token replay, sessions used from more than one IP
+    method: graph_hunting
+    query: |
+      AADSignInEventsBeta
+      | where Timestamp > ago({{days}}d)
+      | where AccountUpn =~ "{{user}}"
+      | where isnotempty(SessionId)
+      | summarize IPList = make_set(IPAddress), SignInCount = count(),
+                  AppList = make_set(Application) by SessionId
+      | where array_length(IPList) > 1
+      | order by SignInCount desc
+  - id: h11-ip-prevalence
+    stage: identity_compromise
+    tool: defender
+    name: H11 IP prevalence, shared versus unique to this user
+    method: graph_hunting
+    query: |
+      let Target = "{{user}}";
+      let TargetIPs = AADSignInEventsBeta
+          | where Timestamp > ago({{days}}d)
+          | where AccountUpn =~ Target
+          | distinct IPAddress;
+      AADSignInEventsBeta
+      | where Timestamp > ago({{days}}d)
+      | where IPAddress in (TargetIPs)
+      | summarize Users = dcount(AccountUpn), SignIns = count(),
+                  TargetSignIns = countif(AccountUpn =~ Target) by IPAddress, Country
+      | extend Prevalence = iff(Users == 1, "UNIQUE TO TARGET", "SHARED")
+      | order by Users asc
+  - id: h03-directory-changes
+    stage: persistence
+    tool: m365
+    name: H03 Password reset and MFA changes
+    method: graph_rest
+    path: "/auditLogs/directoryAudits?$filter=targetResources/any(t:t/userPrincipalName eq '{{user}}') and activityDateTime ge {{since}}&$top=500"
+  - id: h04-auth-methods
+    stage: persistence
+    tool: m365
+    name: H04 Current authentication methods
+    method: graph_rest
+    path: "/users/{{user}}/authentication/methods"
+  - id: h05-risk
+    stage: identity_compromise
+    tool: m365
+    name: H05 Identity Protection risk detections
+    method: graph_rest
+    path: "/identityProtection/riskDetections?$filter=userPrincipalName eq '{{user}}'&$top=500"
+  - id: h06-rule-changes
+    stage: persistence
+    tool: defender
+    name: H06 Mailbox and inbox rule changes
+    method: graph_hunting
+    query: |
+      CloudAppEvents
+      | where Timestamp > ago({{days}}d)
+      | where AccountId =~ "{{user}}"
+      | where ActionType in ("New-InboxRule","Set-InboxRule","Set-Mailbox",
+                             "Add-MailboxPermission","UpdateInboxRules",
+                             "Set-MailboxJunkEmailConfiguration","Remove-InboxRule")
+      | project Timestamp, ActionType, AccountId, IPAddress, UserAgent, ObjectName, RawEventData
+      | order by Timestamp desc
+  - id: h07-rules-now
+    stage: persistence
+    tool: m365
+    name: H07 Current inbox rules snapshot
+    method: graph_rest
+    path: "/users/{{user}}/mailFolders/inbox/messageRules"
+  - id: h08-oauth
+    stage: persistence
+    tool: defender
+    name: H08 OAuth consent activity
+    method: graph_hunting
+    query: |
+      CloudAppEvents
+      | where Timestamp > ago({{days}}d)
+      | where AccountId =~ "{{user}}"
+      | where ActionType in ("Consent to application.",
+                             "Add app role assignment to service principal.",
+                             "Add delegated permission grant.","Add service principal.",
+                             "Add app role assignment grant to user.")
+      | project Timestamp, ActionType, AccountId, IPAddress, UserAgent, ObjectName, RawEventData
+      | order by Timestamp desc
+  - id: h23-oauth-grants
+    stage: persistence
+    tool: m365
+    name: H23 OAuth grants held by the user
+    method: graph_rest
+    path: "/users/{{user}}/oauth2PermissionGrants"
+  - id: h09-data-access
+    stage: actions_on_objectives
+    tool: defender
+    name: H09 Mail and file access, sends and deletes by IP
+    method: graph_hunting
+    query: |
+      CloudAppEvents
+      | where Timestamp > ago({{days}}d)
+      | where AccountId =~ "{{user}}"
+      | where ActionType in ("MailItemsAccessed","FileDownloaded","FileAccessed",
+                             "Send","SoftDelete","HardDelete")
+      | summarize Count = count(), First = min(Timestamp), Last = max(Timestamp)
+                  by ActionType, IPAddress, Application
+      | order by First asc
+  - id: h10-inbound-urls
+    stage: initial_access
+    tool: defender
+    name: H10 Inbound email URLs (phish source)
+    method: graph_hunting
+    query: |
+      EmailUrlInfo
+      | join kind=inner (
+          EmailEvents
+          | where Timestamp > ago({{days}}d)
+          | where RecipientEmailAddress =~ "{{user}}"
+          | project NetworkMessageId, Timestamp, SenderFromAddress, Subject,
+                    DeliveryAction, DeliveryLocation
+      ) on NetworkMessageId
+      | project Timestamp, SenderFromAddress, Subject, Url, UrlDomain,
+                UrlLocation, DeliveryAction, DeliveryLocation, NetworkMessageId
+      | order by Timestamp desc
+      | take 500
+  - id: h15-entra-signins
+    stage: identity_compromise
+    tool: m365
+    name: H15 Interactive sign-ins with Conditional Access detail
+    method: graph_rest
+    path: "/auditLogs/signIns?$filter=userPrincipalName eq '{{user}}' and createdDateTime ge {{since}}&$top=500"
+  - id: h16-admin-touch
+    stage: persistence
+    tool: m365
+    name: H16 Who touched the account (admin activity)
+    method: graph_rest
+    path: "/auditLogs/directoryAudits?$filter=targetResources/any(t:t/userPrincipalName eq '{{user}}')&$top=500"
+  - id: h21-device-logons
+    stage: hands_on_keyboard
+    tool: defender
+    name: H21 Device logons by the user
+    method: graph_hunting
+    query: |
+      DeviceLogonEvents
+      | where Timestamp > ago({{days}}d)
+      | where AccountName =~ tostring(split("{{user}}", "@")[0])
+      | summarize Logons = count(), First = min(Timestamp), Last = max(Timestamp)
+                  by DeviceName, LogonType, RemoteIP, ActionType
+      | order by First asc
+  - id: h22-alerts
+    stage: identity_compromise
+    tool: defender
+    name: H22 Defender alerts for the user
+    method: graph_hunting
+    query: |
+      AlertEvidence
+      | where Timestamp > ago({{days}}d)
+      | where AccountUpn =~ "{{user}}"
+      | join kind=inner (AlertInfo | project AlertId, Title, Severity, Category, DetectionSource) on AlertId
+      | project Timestamp, AlertId, Title, Severity, Category, EntityType, EvidenceRole,
+                DeviceName, RemoteIP, RemoteUrl, FileName, SHA256
+      | order by Timestamp asc
