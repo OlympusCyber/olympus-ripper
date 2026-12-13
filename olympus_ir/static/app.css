@@ -148,3 +148,18 @@ details summary { cursor: pointer; color: var(--medium); font-weight: bold; font
 .report .tag { font-style: italic; color: var(--gray); font-size: 12px; }
 .report .foot { border-top: 1px solid var(--medium); color: var(--gray); font-size: 10px; padding-top: 6px; margin-top: 40px; }
 @media print { .noprint { display: none !important; } body { background: #fff; } .report { padding: 0; } }
+
+/* report: work performed and Q&A */
+.report .stats{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin:14px 0}
+.report .stat{background:var(--ice-blue,#EBF3FB);border-radius:10px;padding:12px 10px;text-align:center}
+.report .stat b{display:block;font-size:24px;color:#0F2B5B}
+.report .stat b small{font-size:14px;color:#6B7B8D;font-weight:normal}
+.report .stat span{font-size:11px;color:#6B7B8D;text-transform:uppercase;letter-spacing:.5px}
+.report .qa{border:1px solid #B8CFE8;border-left:4px solid #1B4F9E;border-radius:10px;padding:12px 14px;margin:10px 0;page-break-inside:avoid}
+.report .qa-head{display:flex;gap:10px;align-items:center}
+.report .qa-head .qid{font-weight:bold;color:#1B4F9E}
+.report .qa-head .qt{flex:1;font-weight:bold;color:#0F2B5B}
+.report .qa-why{font-size:13px;margin-top:6px}
+.report .qa-why ul{margin:4px 0 0 18px;padding:0}
+.report .qa-why.lim{color:#6B7B8D}
+.report .muted{color:#6B7B8D}

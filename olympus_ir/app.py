@@ -554,7 +554,10 @@ def report(request: Request, eid: str):
     containment = [s.evidence[e] for q in s.questions.values()
                    if pbs.get(q["playbook"], {}).get("category") == "CONTAIN" for e in q["evidence"]]
     unreviewed = [e for e in s.evidence.values() if e.get("verdict") == "NEEDS REVIEW"]
+    answers = {qid: answer(q, s, pbs.get(q["playbook"], {})) for qid, q in s.questions.items()
+               if pbs.get(q["playbook"], {}).get("category") != "CONTAIN"}
     return page(request, "report.html", case=case, s=s, findings=fnd, tools=catalog.tools(),
+                work=effort(s, case.ledger.all()), answers=answers,
                 chain=chain, gaps=gaps, containment=containment, unreviewed=unreviewed,
                 iq={q["id"]: q for q in catalog.intake_questions()},
                 integrity=case.ledger.verify(), blobs=case.verify_blobs(),
@@ -593,7 +596,90 @@ def coverage(s) -> tuple[list[dict], list[dict]]:
                 reason = "; ".join(sorted({ev.get("verdict_reason") or ev.get("verdict") for ev in evs}))
             if reason:
                 gaps.append({"qid": q["qid"], "source": src["name"], "tool": src["tool"], "reason": reason})
-    return (list(chain.values()) if has_ir else []), gaps
+    grouped, nc = [], {}
+    for g in gaps:
+        if g["reason"] == "Not collected":
+            nc.setdefault(g["qid"], []).append(g["source"])
+        else:
+            grouped.append(g)
+    for qid, names in nc.items():
+        grouped.append({"qid": qid, "source": f"{len(names)} source(s): " + ", ".join(names), "tool": "",
+                        "reason": "Not searched in this engagement"})
+    grouped.sort(key=lambda g: g["qid"])
+    return (list(chain.values()) if has_ir else []), grouped
+
+
+def _int(v) -> int:
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return 0
+
+
+def effort(s, entries: list[dict]) -> dict:
+    """Level of effort, counted from the ledger and case state, not typed in."""
+    pbs = catalog.playbooks()
+    planned = sum(len(pbs.get(q["playbook"], {}).get("sources", [])) for q in s.questions.values())
+    searched = {(e["qid"], e["source_id"]) for e in s.evidence.values()}
+    ts = [_dt.datetime.fromisoformat(e["ts"].replace("Z", "+00:00")) for e in entries if e.get("ts")]
+    hours = round((max(ts) - min(ts)).total_seconds() / 3600, 1) if len(ts) > 1 else 0
+    disp = {d: sum(1 for p in s.pivots.values() if p.get("disposition") == d) for d in DISPOSITIONS}
+    return {
+        "questions": len(s.questions), "sources_planned": planned, "sources_searched": len(searched),
+        "evidence": len(s.evidence), "rows": sum(_int(e.get("rows")) for e in s.evidence.values()),
+        "reviews": sum(len(e.get("reviews", [])) for e in s.evidence.values()),
+        "connector_runs": sum(1 for e in s.evidence.values() if e.get("collection") == "connector"),
+        "pivots": len(s.pivots), "disp": disp, "findings": len(s.findings),
+        "tools": sum(1 for t in s.tools.values() if t.get("enabled")),
+        "creds_verified": sum(1 for c in s.creds.values() if c.get("state") in ("VERIFIED", "REVOKED")),
+        "creds": len(s.creds), "statuses": len(s.statuses), "facts": sum(1 for f in s.facts.values() if f.get("value")),
+        "entries": len(entries), "hours": hours, "days": len({t.date() for t in ts}),
+        "analysts": sorted({e.get("actor") for e in entries if e.get("actor")}),
+        "first": min(ts).strftime("%Y-%m-%d %H:%M") if ts else "", "last": max(ts).strftime("%Y-%m-%d %H:%M") if ts else "",
+    }
+
+
+def answer(q: dict, s, pb: dict) -> dict:
+    """Plain answer to a question and why, derived from its evidence verdicts."""
+    grc = pb.get("category") == "GRC"
+    evs = [s.evidence[e] for e in q["evidence"]]
+    srcs = pb.get("sources", [])
+    hit = {e["source_id"] for e in evs}
+    unsearched = [x["name"] for x in srcs if x["id"] not in hit]
+    by = lambda v: [e for e in evs if e.get("verdict") == v]
+
+    def why(items):
+        out = []
+        for e in items:
+            note = (e.get("notes") or e.get("verdict_reason") or "").strip()
+            for r in e.get("reviews", []):
+                note = (r.get("notes") or note).strip()
+            out.append(f"{e['source_name']} ({e['eid']}): {note}" if note else f"{e['source_name']} ({e['eid']})")
+        return out
+
+    if not evs:
+        label, cls, reasons = "Not yet investigated", "", ["No evidence collected."]
+    elif by("NEEDS REVIEW"):
+        label, cls, reasons = "Pending analyst review", "warn", why(by("NEEDS REVIEW"))
+    elif by("CONFIRMED"):
+        label = "Gap confirmed" if grc else "Yes, confirmed"
+        cls, reasons = "bad", why(by("CONFIRMED"))
+        reasons += ["Also checked, nothing found: " + w for w in why(by("NOT FOUND"))]
+    elif by("PARTIAL"):
+        label, cls, reasons = "Partially answered", "warn", why(by("PARTIAL"))
+    elif by("NOT FOUND"):
+        nf = by("NOT FOUND")
+        label = "Control holds" if grc else "Not observed"
+        cls = "ok"
+        reasons = [f"Searched {len(nf)} source(s) within retention; nothing found."] + why(nf)
+    else:
+        label, cls = "Cannot be answered", "warn"
+        reasons = why(evs)
+    limits = why(by("RETENTION LAPSED") + by("SKIPPED"))
+    if unsearched:
+        limits.append(f"{len(unsearched)} of {len(srcs)} planned sources not searched (listed under Coverage gaps)")
+    return {"label": label, "cls": cls, "why": reasons, "limits": limits,
+            "searched": len(hit & {x["id"] for x in srcs}), "of": len(srcs)}
 
 
 @app.post("/e/{eid}/close")

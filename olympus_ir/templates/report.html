@@ -16,6 +16,25 @@
 {% for f in findings %}<tr><td>{{ f.fid }}</td><td>{{ f.title }}</td><td><span class="pill sev-{{ f.severity }}">{{ f.severity }}</span></td><td>{{ f.owner or 'TBD' }}</td><td>{{ f.due or 'TBD' }}</td></tr>{% endfor %}</table>
 {% else %}<p>No findings recorded.</p>{% endif %}
 
+<div class="h1">How we got here: work performed</div>
+<p>Every figure below is counted from the signed ledger, not entered by hand. {{ work.entries }} recorded steps between {{ work.first }} and {{ work.last }} UTC{% if work.hours %} ({{ work.hours }} hours elapsed across {{ work.days }} day{{ 's' if work.days != 1 }}){% endif %}.</p>
+<div class="stats">
+<div class="stat"><b>{{ work.questions }}</b><span>Questions investigated</span></div>
+<div class="stat"><b>{{ work.sources_searched }}<small>/{{ work.sources_planned }}</small></b><span>Evidence sources searched</span></div>
+<div class="stat"><b>{{ '{:,}'.format(work.rows) }}</b><span>Records reviewed</span></div>
+<div class="stat"><b>{{ work.evidence }}</b><span>Evidence files hashed</span></div>
+<div class="stat"><b>{{ work.pivots }}</b><span>Indicators pursued</span></div>
+<div class="stat"><b>{{ work.findings }}</b><span>Findings</span></div></div>
+<table><tr><th>Activity</th><th>Count</th><th>What it means</th></tr>
+<tr><td>Security tools taken in</td><td>{{ work.tools }}</td><td class="small">Each tool assessed as an evidence source on day one</td></tr>
+<tr><td>Day-one facts recorded</td><td>{{ work.facts }}</td><td class="small">Licensing, retention, containment and egress facts that bound what the evidence can show</td></tr>
+<tr><td>Credentials verified</td><td>{{ work.creds_verified }} of {{ work.creds }}</td><td class="small">Read-only identities created and tested; every use logged</td></tr>
+<tr><td>Automated collections</td><td>{{ work.connector_runs }}</td><td class="small">Queries run by the platform through the verified identity, results hashed on arrival</td></tr>
+<tr><td>Manual collections</td><td>{{ work.evidence - work.connector_runs }}</td><td class="small">Exports uploaded or pasted by the analyst, hashed on arrival</td></tr>
+<tr><td>Analyst reviews</td><td>{{ work.reviews }}</td><td class="small">Verdicts set or changed by a person, each recorded with the reason</td></tr>
+<tr><td>Indicators pursued</td><td>{{ work.pivots }}</td><td class="small">{{ work.disp.malicious }} malicious, {{ work.disp.suspicious }} suspicious, {{ work.disp.cleared }} cleared as benign</td></tr>
+<tr><td>Status updates issued</td><td>{{ work.statuses }}</td><td class="small">Client updates published during the engagement</td></tr></table>
+
 {% if containment or s.facts.get('containment_done') %}<div class="h1">What the client has already done</div>
 {% if s.facts.get('containment_done') %}<p>Reported at intake: {{ s.facts.containment_done.value }}</p>{% endif %}
 {% if containment %}<table><tr><th>Step</th><th>Recorded (UTC)</th><th>By</th><th>Evidence</th></tr>
@@ -29,8 +48,8 @@
 <div class="h1">3. Findings</div>
 {% for f in findings %}<div class="h2">{{ f.fid }} | {{ f.title }} ({{ f.severity }})</div><p>{{ f.statement }}</p>
 {% if f.recommendation %}<p><b>Recommendation:</b> {{ f.recommendation }}. <b>Owner:</b> {{ f.owner or 'TBD' }}. <b>Due:</b> {{ f.due or 'TBD' }}.</p>{% endif %}
-<table><tr><th>Evidence</th><th>Source</th><th>Collected</th><th>Credential</th><th>SHA-256</th></tr>
-{% for eid in f.evidence %}{% set e = s.evidence[eid] %}<tr><td>{{ eid }}</td><td class="small">{{ e.source_name }}<br>{{ e.collection }}</td><td class="small">{{ e.ts[:16].replace('T',' ') }} UTC<br>{{ e.actor }}</td><td>{{ e.cred_id or 'n/a' }}</td><td class="hash">{{ f.evidence_hashes[eid] }}</td></tr>{% endfor %}</table>
+{% if not f.evidence %}<p class="small muted">No evidence file attached: this finding rests on a recorded coverage gap or day-one fact.</p>{% else %}<table><tr><th>Evidence</th><th>Source</th><th>Collected</th><th>Credential</th><th>SHA-256</th></tr>
+{% for eid in f.evidence %}{% set e = s.evidence[eid] %}<tr><td>{{ eid }}</td><td class="small">{{ e.source_name }}<br>{{ e.collection }}</td><td class="small">{{ e.ts[:16].replace('T',' ') }} UTC<br>{{ e.actor }}</td><td>{{ e.cred_id or 'n/a' }}</td><td class="hash">{{ f.evidence_hashes[eid] }}</td></tr>{% endfor %}</table>{% endif %}
 {% else %}<p>None.</p>{% endfor %}
 
 {% if chain %}<div class="h1">4. Attack chain</div>
@@ -38,9 +57,14 @@
 {% for c in chain %}<tr><td>{{ c.stage|replace('_',' ')|title }}</td><td><span class="pill {{ {'OBSERVED':'bad','WEAK':'warn','NOT OBSERVED':'ok'}.get(c.status,'') }}">{{ c.status }}</span></td><td class="small">{{ c.evidence|join(', ') or 'n/a' }}</td></tr>{% endfor %}</table>
 <p class="small">OBSERVED = confirmed evidence. WEAK = partial or unreviewed. NOT OBSERVED = searched within retention, nothing found. NOT COVERED = no usable data.</p>{% endif %}
 
-<div class="h1">{{ '5' if chain else '4' }}. Questions investigated</div>
-<table><tr><th>ID</th><th>Question</th><th>Inputs</th><th>Evidence and verdicts</th></tr>
-{% for q in s.questions.values() %}<tr><td>{{ q.qid }}</td><td>{{ q.title }}</td><td class="small">{{ q.detail }}</td><td class="small">{% for eid in q.evidence %}{% set e = s.evidence[eid] %}{{ eid }} {{ e.source_name }}: {{ e.verdict }}<br>{% endfor %}</td></tr>{% endfor %}</table>
+<div class="h1">{{ '5' if chain else '4' }}. Questions and answers</div>
+<p>Each question gets a plain answer and the reason for it. "Not observed" means the sources were searched within retention and nothing was found; it is never stated where data was missing.</p>
+{% for q in s.questions.values() if q.qid in answers %}{% set a = answers[q.qid] %}
+<div class="qa"><div class="qa-head"><span class="qid">{{ q.qid }}</span><span class="qt">{{ q.title }}</span><span class="pill {{ a.cls }}">{{ a.label }}</span></div>
+{% if q.detail %}<div class="small muted">Inputs: {{ q.detail }} | Sources searched: {{ a.searched }} of {{ a.of }}</div>{% endif %}
+<div class="qa-why"><b>Why:</b><ul>{% for w in a.why %}<li>{{ w }}</li>{% endfor %}</ul></div>
+{% if a.limits %}<div class="qa-why lim"><b>Limits:</b><ul>{% for w in a.limits %}<li>{{ w }}</li>{% endfor %}</ul></div>{% endif %}</div>
+{% endfor %}
 
 <div class="h1">Indicators</div>
 {% set bad = s.pivots.values()|rejectattr('disposition','equalto','cleared')|list %}{% set ok = s.pivots.values()|selectattr('disposition','equalto','cleared')|list %}

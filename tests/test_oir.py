@@ -236,3 +236,22 @@ def test_intake_dispositions_containment_and_draft_banner(client, tmp_path):
     assert "What the client has already done" in r and "2. Revoke sessions" in r and "Reset 14:02 UTC" in r
     assert "Cleared as benign" in r and "office egress per IT" in r
     assert "DRAFT: 1 evidence record" in r
+
+
+def test_answers_and_effort():
+    """Q&A answer labels and the effort rollup come from evidence, not typed text."""
+    from types import SimpleNamespace
+    from olympus_ir.app import answer, effort
+    pb = {"category": "GRC", "sources": [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}]}
+    ev = {"E-1": {"eid": "E-1", "qid": "Q-01", "source_id": "a", "source_name": "A", "verdict": "NOT FOUND", "notes": "none", "rows": "0"}}
+    s = SimpleNamespace(evidence=ev, questions={"Q-01": {"qid": "Q-01", "playbook": "x", "evidence": ["E-1"]}},
+                        pivots={}, findings={}, tools={}, creds={}, statuses={}, facts={})
+    a = answer(s.questions["Q-01"], s, pb)
+    assert a["label"] == "Control holds" and a["searched"] == 1 and a["of"] == 2
+    assert any("not searched" in x for x in a["limits"])
+    ev["E-1"]["verdict"] = "CONFIRMED"
+    assert answer(s.questions["Q-01"], s, {**pb, "category": "IR"})["label"] == "Yes, confirmed"
+    ev["E-1"]["verdict"] = "NEEDS REVIEW"
+    assert answer(s.questions["Q-01"], s, pb)["label"] == "Pending analyst review"
+    w = effort(s, [{"ts": "2026-12-10T09:00:00Z", "actor": "a"}, {"ts": "2026-12-11T12:30:00Z", "actor": "b"}])
+    assert w["hours"] == 27.5 and w["days"] == 2 and w["evidence"] == 1 and w["analysts"] == ["a", "b"]
