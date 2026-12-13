@@ -201,3 +201,4 @@ details summary { cursor: pointer; color: var(--medium); font-weight: bold; font
 .scopes a { padding: 6px 14px; border-radius: 99px; border: 1px solid var(--soft); background: #fff; font-size: 13px; font-weight: bold; color: var(--rich); }
 .scopes a.on { background: var(--rich); color: #fff; border-color: var(--rich); }
 .scopes a:hover { text-decoration: none; border-color: var(--medium); }
+.card h2 svg { width: 18px; height: 18px; vertical-align: -3px; margin-right: 4px; }
