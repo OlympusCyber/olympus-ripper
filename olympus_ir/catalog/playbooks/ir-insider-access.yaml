@@ -1,0 +1,67 @@
+id: ir-insider-access
+title: What did this insider access and transfer, and when?
+category: IR
+summary: >-
+  The four insider questions: access held, anything transferred, timeline,
+  contact with a third party. Metadata first; content review needs separate
+  written approval.
+inputs:
+  - {name: user, label: Subject UPN, required: true}
+  - {name: days, label: Lookback days, default: "90"}
+pivot_input: {type: user, input: user}
+produces_pivots: [device, domain, user]
+pre_analysis:
+  - Before day one decide privilege, employee jurisdiction, custodians versus subjects and a quiet legal hold.
+  - Nothing goes in tickets, Jira or chat. The output is a factual memo, no conclusion about intent.
+  - Advanced Hunting covers 30 days; longer windows need Purview audit (180d / 1y).
+sources:
+  - id: i1-access
+    stage: actions_on_objectives
+    tool: m365
+    name: Q1 Access held (groups and roles)
+    method: graph_rest
+    path: "/users/{{user}}/memberOf"
+  - id: i2-files
+    stage: actions_on_objectives
+    tool: defender
+    name: Q2 Files downloaded, synced or shared externally
+    method: graph_hunting
+    query: |
+      CloudAppEvents
+      | where Timestamp > ago({{days}}d)
+      | where AccountId =~ "{{user}}"
+      | where ActionType in ("FileDownloaded","FileSyncDownloadedFull","AnonymousLinkCreated",
+                             "SharingInvitationCreated","CompanyLinkCreated","FileAccessed")
+      | summarize Count = count(), First = min(Timestamp), Last = max(Timestamp) by ActionType, Application, IPAddress
+      | order by First asc
+  - id: i3-usb-cloud
+    stage: actions_on_objectives
+    tool: defender
+    name: Q2 Removable media and cloud uploads from the user's devices
+    method: graph_hunting
+    query: |
+      DeviceEvents
+      | where Timestamp > ago({{days}}d)
+      | where InitiatingProcessAccountName =~ tostring(split("{{user}}", "@")[0])
+      | where ActionType in ("UsbDriveMounted","PnpDeviceConnected","BrowserLaunchedToOpenUrl")
+      | project Timestamp, DeviceName, ActionType, AdditionalFields
+      | order by Timestamp asc
+      | take 500
+  - id: i4-mail-out
+    stage: actions_on_objectives
+    tool: defender
+    name: Q4 Mail to external and personal domains
+    method: graph_hunting
+    query: |
+      EmailEvents
+      | where Timestamp > ago({{days}}d)
+      | where SenderFromAddress =~ "{{user}}" and EmailDirection == "Outbound"
+      | summarize Messages = count(), WithAttachments = countif(AttachmentCount > 0) by RecipientDomain = tostring(split(RecipientEmailAddress, "@")[1])
+      | order by Messages desc
+      | take 200
+  - id: i5-app-logs
+    stage: actions_on_objectives
+    tool: m365
+    name: Q3 Application and repository logs from the system owner
+    method: manual
+    query: "Request access and export logs for the business application or code repository from its owner. Record the requester and approver."

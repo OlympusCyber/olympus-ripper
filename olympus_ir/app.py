@@ -26,11 +26,12 @@ from .ledger import sha256_hex
 
 HERE = Path(__file__).parent
 SCRIPTS = HERE / "scripts"
+DISPOSITIONS = ["malicious", "suspicious", "cleared"]
 
 app = FastAPI(title="Olympus Incident Responder", docs_url=None, redoc_url=None)
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 templates = Jinja2Templates(directory=HERE / "templates")
-templates.env.globals.update(version=__version__, cred_states=CRED_STATES,
+templates.env.globals.update(version=__version__, cred_states=CRED_STATES, dispositions=["malicious", "suspicious", "cleared"],
                              verdicts=VERDICTS, severities=SEVERITIES)
 
 
@@ -126,7 +127,8 @@ def dashboard(request: Request, eid: str):
 @app.get("/e/{eid}/intake", response_class=HTMLResponse)
 def intake(request: Request, eid: str):
     case = get_case(eid)
-    return page(request, "intake.html", case=case, s=case.state(), tools=catalog.tools())
+    return page(request, "intake.html", case=case, s=case.state(), tools=catalog.tools(),
+                iq=catalog.intake_questions())
 
 
 @app.post("/e/{eid}/intake")
@@ -137,6 +139,13 @@ async def intake_save(request: Request, eid: str):
     s = case.state()
     who = analyst(request)
     tools = catalog.tools()
+    answers = {}
+    for q in catalog.intake_questions():
+        v = str(form.get(f"fact_{q['id']}", "")).strip()
+        if v != (s.facts.get(q["id"], {}).get("value") or ""):
+            answers[q["id"]] = v
+    if answers:
+        case.ledger.append("intake.answered", {"answers": answers}, who)
     for tid, t in tools.items():
         enabled = form.get(f"tool_{tid}") == "on"
         details = str(form.get(f"details_{tid}", "")).strip()
@@ -447,7 +456,8 @@ def pivots(request: Request, eid: str):
 
 @app.post("/e/{eid}/pivots")
 def pivot_add(request: Request, eid: str, ptype: str = Form(...), value: str = Form(...),
-              note: str = Form(""), from_eid: str = Form(""), return_to: str = Form("")):
+              note: str = Form(""), from_eid: str = Form(""), return_to: str = Form(""),
+              disposition: str = Form("suspicious")):
     case = get_case(eid)
     require_open(case)
     s = case.state()
@@ -455,8 +465,20 @@ def pivot_add(request: Request, eid: str, ptype: str = Form(...), value: str = F
     if not any(p["type"] == ptype and p["value"].lower() == value.lower() for p in s.pivots.values()):
         pid = Case.next_id("P", s.pivots)
         case.ledger.append("pivot.added", {"pid": pid, "type": ptype, "value": value, "note": note,
-                                           "from_eid": from_eid}, analyst(request))
+                                           "from_eid": from_eid,
+                                           "disposition": disposition if disposition in DISPOSITIONS else "suspicious"},
+                           analyst(request))
     return back(return_to if return_to.startswith("/e/") else f"/e/{eid}/pivots")
+
+
+@app.post("/e/{eid}/pivots/{pid}/disposition")
+def pivot_disposition(request: Request, eid: str, pid: str, disposition: str = Form(...), note: str = Form("")):
+    case = get_case(eid)
+    require_open(case)
+    if disposition in DISPOSITIONS:
+        case.ledger.append("pivot.disposition", {"pid": pid, "disposition": disposition, "note": note},
+                           analyst(request))
+    return back(f"/e/{eid}/pivots")
 
 
 # ---------------- findings ----------------
@@ -528,8 +550,13 @@ def report(request: Request, eid: str):
     sev = {k: i for i, k in enumerate(SEVERITIES)}
     fnd = sorted(s.findings.values(), key=lambda f: (sev.get(f["severity"], 9), f["fid"]))
     chain, gaps = coverage(s)
+    pbs = catalog.playbooks()
+    containment = [s.evidence[e] for q in s.questions.values()
+                   if pbs.get(q["playbook"], {}).get("category") == "CONTAIN" for e in q["evidence"]]
+    unreviewed = [e for e in s.evidence.values() if e.get("verdict") == "NEEDS REVIEW"]
     return page(request, "report.html", case=case, s=s, findings=fnd, tools=catalog.tools(),
-                chain=chain, gaps=gaps,
+                chain=chain, gaps=gaps, containment=containment, unreviewed=unreviewed,
+                iq={q["id"]: q for q in catalog.intake_questions()},
                 integrity=case.ledger.verify(), blobs=case.verify_blobs(),
                 generated=_dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"))
 
@@ -544,6 +571,8 @@ def coverage(s) -> tuple[list[dict], list[dict]]:
     has_ir = False
     for q in s.questions.values():
         pb = pbs.get(q["playbook"], {})
+        if pb.get("category") == "CONTAIN":
+            continue
         has_ir = has_ir or pb.get("category") == "IR"
         for src in pb.get("sources", []):
             evs = [s.evidence[e] for e in q["evidence"] if s.evidence[e].get("source_id") == src["id"]]

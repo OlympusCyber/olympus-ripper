@@ -1,0 +1,29 @@
+id: ir-tenant-fingerprint
+title: What can we learn about the client's tenant before access is granted?
+category: IR
+summary: Passive, public lookups that size the environment while credentials are being arranged.
+inputs:
+  - {name: domain, label: Client primary domain, required: true}
+produces_pivots: [domain]
+pre_analysis:
+  - Passive only. No authentication, no scanning.
+  - TXT vendor tokens reveal mail gateways and SaaS in the path; record them for the tool intake.
+sources:
+  - id: f1-openid
+    stage: initial_access
+    tool: m365
+    name: Tenant ID and region (OpenID discovery)
+    method: manual
+    query: "curl -s https://login.microsoftonline.com/{{domain}}/v2.0/.well-known/openid-configuration"
+  - id: f2-mail
+    stage: initial_access
+    tool: m365
+    name: MX, SPF, DMARC and CAA
+    method: manual
+    query: "dig +short MX {{domain}}; dig +short TXT {{domain}}; dig +short TXT _dmarc.{{domain}}; dig +short CAA {{domain}}"
+  - id: f3-intune
+    stage: initial_access
+    tool: m365
+    name: Intune, registration and legacy Lync records
+    method: manual
+    query: "dig +short CNAME enterpriseenrollment.{{domain}}; dig +short CNAME enterpriseregistration.{{domain}}; dig +short CNAME lyncdiscover.{{domain}}"

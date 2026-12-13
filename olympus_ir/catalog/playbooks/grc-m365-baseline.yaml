@@ -1,0 +1,43 @@
+id: grc-m365-baseline
+title: Which M365 identity baseline gaps would let this happen again?
+category: GRC
+summary: >-
+  The gaps found most often during incident containment: no Conditional Access,
+  admins without MFA, user consent allowed, long-lived app credentials.
+inputs: []
+produces_pivots: [user]
+pre_analysis:
+  - No Entra P1 means no Conditional Access; check whether security defaults are on.
+  - Inventory legacy authentication before disabling it; some workforces have MFA method constraints.
+  - Report every gap with an owner and a date.
+sources:
+  - id: b1-ca
+    tool: m365
+    name: Conditional Access policies
+    method: graph_rest
+    path: "/identity/conditionalAccess/policies"
+  - id: b2-defaults
+    tool: m365
+    name: Security defaults
+    method: graph_rest
+    path: "/policies/identitySecurityDefaultsEnforcementPolicy"
+  - id: b3-consent
+    tool: m365
+    name: User consent to apps
+    method: graph_rest
+    path: "/policies/authorizationPolicy"
+  - id: b4-mfa
+    tool: m365
+    name: MFA registration for every user (filter admins)
+    method: graph_rest
+    path: "/reports/authenticationMethods/userRegistrationDetails?$top=999"
+  - id: b5-apps
+    tool: m365
+    name: App registrations and credential expiry
+    method: graph_rest
+    path: "/applications?$select=displayName,appId,keyCredentials,passwordCredentials&$top=999"
+  - id: b6-admins
+    tool: m365
+    name: Privileged role members
+    method: graph_rest
+    path: "/directoryRoles?$expand=members"

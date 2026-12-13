@@ -67,6 +67,7 @@ sources:
     name: H03 Password reset and MFA changes
     method: graph_rest
     path: "/auditLogs/directoryAudits?$filter=targetResources/any(t:t/userPrincipalName eq '{{user}}') and activityDateTime ge {{since}}&$top=500"
+    retention_days: 30
   - id: h04-auth-methods
     stage: persistence
     tool: m365
@@ -79,6 +80,7 @@ sources:
     name: H05 Identity Protection risk detections
     method: graph_rest
     path: "/identityProtection/riskDetections?$filter=userPrincipalName eq '{{user}}'&$top=500"
+    retention_days: 90
   - id: h06-rule-changes
     stage: persistence
     tool: defender
@@ -158,12 +160,14 @@ sources:
     name: H15 Interactive sign-ins with Conditional Access detail
     method: graph_rest
     path: "/auditLogs/signIns?$filter=userPrincipalName eq '{{user}}' and createdDateTime ge {{since}}&$top=500"
+    retention_days: 30
   - id: h16-admin-touch
     stage: persistence
     tool: m365
     name: H16 Who touched the account (admin activity)
     method: graph_rest
     path: "/auditLogs/directoryAudits?$filter=targetResources/any(t:t/userPrincipalName eq '{{user}}')&$top=500"
+    retention_days: 30
   - id: h21-device-logons
     stage: hands_on_keyboard
     tool: defender

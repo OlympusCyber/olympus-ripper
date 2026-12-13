@@ -1,0 +1,69 @@
+id: contain-account
+title: Contain a compromised account, in the right order, with proof of each step
+category: CONTAIN
+summary: >-
+  The account reset runbook as recorded steps. Each step is logged with its UTC
+  time and evidence, which becomes the "what the client has already done" table
+  in the report. Collect H01 to H08 of the takeover hunt first: containment
+  changes the logs.
+inputs:
+  - {name: user, label: Account UPN, required: true}
+pivot_input: {type: user, input: user}
+produces_pivots: []
+pre_analysis:
+  - Record before you remove. Export rules, forwarding, OAuth grants and MFA methods before clearing them.
+  - Hybrid accounts reset at the on-premises source, then force a delta sync.
+  - No Temporary Access Pass for a compromised user.
+sources:
+  - id: c1-block
+    stage: containment
+    tool: m365
+    name: 1. Block sign-in
+    method: manual
+    query: "Update-MgUser -UserId {{user}} -AccountEnabled:$false   # record the UTC time"
+  - id: c2-revoke
+    stage: containment
+    tool: m365
+    name: 2. Revoke sessions and refresh tokens
+    method: manual
+    query: "Revoke-MgUserSignInSession -UserId {{user}}   # access tokens live up to ~1h, Kerberos up to 10h"
+  - id: c3-record
+    stage: containment
+    tool: m365
+    name: 3. Record rules, forwarding, OAuth grants and MFA methods (before removal)
+    method: manual
+    query: |
+      Get-InboxRule -Mailbox {{user}} | Export-Csv rules.csv -NoTypeInformation
+      Get-Mailbox {{user}} | Select ForwardingSmtpAddress,ForwardingAddress,DeliverToMailboxAndForward
+      Get-MgUserOauth2PermissionGrant -UserId {{user}}
+      Get-MgUserAuthenticationMethod -UserId {{user}}
+  - id: c4-reset
+    stage: containment
+    tool: m365
+    name: 4. Reset password (on-premises source if hybrid, then delta sync)
+    method: manual
+    query: "Start-ADSyncSyncCycle -PolicyType Delta   # after the on-prem reset"
+  - id: c5-mfa
+    stage: containment
+    tool: m365
+    name: 5. Remove attacker MFA methods and registered devices
+    method: manual
+    query: "Remove the methods and devices recorded in step 3 that the user does not recognize. Re-register with identity verification."
+  - id: c6-clear
+    stage: containment
+    tool: m365
+    name: 6. Clear malicious rules, forwarding, OAuth grants and roles
+    method: manual
+    query: "Remove-InboxRule / Set-Mailbox -ForwardingSmtpAddress $null / Remove-MgOauth2PermissionGrant. Attach the before and after export."
+  - id: c7-scope
+    stage: containment
+    tool: m365
+    name: 7. Scope other accounts touched by the same IPs and user agents
+    method: manual
+    query: "Open the IP pivot question for every attacker IP. Every account touched is reset."
+  - id: c8-watch
+    stage: containment
+    tool: m365
+    name: 8. Restore access and watch 30 days (close after 72h with no attacker sign-ins)
+    method: manual
+    query: "Re-enable after MFA re-registration and risk cleared. Record the watch start date."

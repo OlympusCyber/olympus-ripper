@@ -137,3 +137,17 @@ tools:
       - Store in Olympus Key Vault; record secret ID and fingerprint
     verify: manual
     revoke: Client deletes the API user
+
+  - id: cloud_saas
+    label: Cloud, SaaS and source control (AWS, GCP, Azure subscriptions, GitHub, commerce platforms)
+    category: Cloud
+    auth_model: api_key
+    intake_question: Are cloud platforms, SaaS admin consoles or source control in scope?
+    grants: Read-only audit roles (cloud audit viewer, org audit log reader, read-only API token)
+    ceremony:
+      - Client creates read-only audit access per platform, with an expiry date
+      - Store each secret in Olympus Key Vault; record secret ID and fingerprint
+      - "Confirm data-access logging is on; if it was off, record that as a coverage gap"
+    verify: manual
+    revoke: Client deletes the read-only access; record the audit event
+

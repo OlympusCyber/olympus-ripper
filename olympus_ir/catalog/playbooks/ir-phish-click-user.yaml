@@ -115,12 +115,14 @@ sources:
     name: Entra sign-in log (Graph)
     method: graph_rest
     path: "/auditLogs/signIns?$filter=userPrincipalName eq '{{user}}' and createdDateTime ge {{since}}&$top=500"
+    retention_days: 30
   - id: directory-changes
     stage: persistence
     tool: m365
     name: Directory changes to the user (MFA, password, roles)
     method: graph_rest
     path: "/auditLogs/directoryAudits?$filter=targetResources/any(t:t/userPrincipalName eq '{{user}}') and activityDateTime ge {{since}}&$top=500"
+    retention_days: 30
   - id: dns
     stage: hands_on_keyboard
     tool: umbrella

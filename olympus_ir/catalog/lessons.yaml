@@ -243,3 +243,310 @@ lessons:
       Everything is a draft until Darrell approves it. Nothing goes to the client,
       counsel or auditor directly from tooling.
     origin: skill:m365-bec-hunt
+
+  # ================= Harvested from engagement files (anonymized) =================
+  # ---------------- Retention and data sources ----------------
+  - id: L-RET-01
+    category: retention
+    match: ["graph_hunting", "graph_rest", "m365", "defender"]
+    lesson: >-
+      Authoritative retention: Advanced Hunting 30d; Entra sign-ins 7d (Free) or 30d
+      (P1/P2); Entra audit 30d; Identity Protection risk 90d; UAL 180d (Audit Standard,
+      including E3 since late 2023) or 1y (Audit Premium / E5). Run the collector on the
+      day access is granted. Use this table, not older documents that say 90d for E3.
+    origin: engagement
+  - id: L-RET-02
+    category: retention
+    match: ["Search-UnifiedAuditLog", "MailItemsAccessed", "inbox-rules", "data-access"]
+    lesson: >-
+      UAL may be off, or only recently enabled, in one tenant or sub-tenant. Check first.
+      If it was off, report mailbox activity as blind, never as clean, and enable it
+      immediately.
+    origin: engagement
+  - id: L-RET-03
+    category: data_source
+    match: ["MailItemsAccessed", "data-access", "h09"]
+    lesson: >-
+      MailItemsAccessed depends on licence and audit tier. Confirm before promising the
+      client a "what was read" answer.
+    origin: engagement
+  - id: L-DS-01
+    category: data_source
+    match: ["signins", "entra-signins", "h15", "h01"]
+    lesson: >-
+      Collect non-interactive sign-ins as well as interactive ones. Token replay, AiTM
+      session reuse and OAuth token liveness show up in non-interactive.
+    origin: engagement
+  - id: L-DS-02
+    category: access
+    match: ["graph_hunting"]
+    lesson: >-
+      Advanced Hunting through Graph needs ThreatHunting.Read.All with admin consent;
+      without it every query returns Forbidden. The bootstrap script grants it.
+    origin: engagement
+  - id: L-DS-03
+    category: data_source
+    match: ["message trace", "mail-received", "recipients"]
+    lesson: >-
+      Message trace is tenant-scoped. It returns nothing from the consultant's own
+      tenant; run it in the client tenant or have the client export it.
+    origin: engagement
+  - id: L-DS-04
+    category: data_source
+    match: ["graph_hunting", "graph_rest"]
+    lesson: >-
+      Scripts written before tenant access are untested. Expect column fixes, probe each
+      table and skip it with a stated reason if Defender XDR is absent. GCC High needs the
+      USGov environment. Report coverage as onboarded devices against the asset count.
+    origin: engagement
+  - id: L-DS-05
+    category: data_source
+    match: ["velociraptor", "endpoint", "mde-process"]
+    lesson: >-
+      Disable-then-reimage and non-persistent VDI destroy evidence. Ask for a hold before
+      any rebuild. Agent approval can take a week at government clients, so start with
+      collection that needs no agent.
+    origin: engagement
+  - id: L-DS-06
+    category: data_source
+    match: ["recipients", "mail-received", "quarantine"]
+    lesson: >-
+      Verify client-reported counts against the data before repeating them. Explain any
+      gap (already released, other policy, other category).
+    origin: engagement
+
+  # ---------------- Investigation technique ----------------
+  - id: L-INV-01
+    category: method
+    match: ["signins", "h01", "h11", "ir-ip-pivot"]
+    lesson: >-
+      Successful password-only sign-ins from hosting IPs with no preceding failures mean
+      the password was already known, not sprayed.
+    origin: engagement
+  - id: L-INV-02
+    category: method
+    match: ["ir-ip-pivot", "h11", "signins-all-users"]
+    lesson: >-
+      Search every attacker IP and user agent across all users on day one, then widen
+      from IP to subnet, ASN and domain. An identical user agent across IPs and shared
+      IPs across attacker tenants link actors. No hits after confirmed recon is a warning
+      sign, not a clean result.
+    origin: engagement
+  - id: L-INV-03
+    category: method
+    match: ["signins", "h01", "h11", "ir-ip-pivot"]
+    lesson: >-
+      Build an office egress IP baseline from a full sign-in export before triage. In one
+      case five office IPs cleared most of several hundred thousand sign-ins and the
+      legitimate admins. Record cleared IPs as cleared pivots.
+    origin: engagement
+  - id: L-INV-04
+    category: method
+    match: ["h02", "token-replay", "directory-changes", "h03"]
+    lesson: >-
+      Compare sign-ins after the password change or session revoke. Continued attacker
+      sign-ins mean the password was stolen again or a token or device was captured.
+    origin: engagement
+  - id: L-INV-05
+    category: method
+    match: ["ir-phish", "ir-bec"]
+    lesson: >-
+      To argue there was no earlier compromise, show no earlier rules, forwarding, OAuth
+      grants, mailbox permission or role changes within retention, and state the window.
+      "Nothing suspicious" without a window is not an answer.
+    origin: engagement
+  - id: L-INV-06
+    category: method
+    match: ["ir-bec", "h09", "data-access"]
+    lesson: >-
+      Check for downstream fraud: HR or ERP approval mails, OTPs and personal-info change
+      requests point to payroll or direct-deposit diversion. Also check Copilot
+      interaction events; attackers have used Copilot for mailbox recon.
+    origin: engagement
+  - id: L-INV-07
+    category: method
+    match: ["remote-tool", "h14", "h20", "velociraptor"]
+    lesson: >-
+      Ask on day one which monitoring, RMM and remote-support tools are expected and who
+      uses them. Unasked, they cause false-positive chases. Shared CDN anycast IPs can
+      make legitimate software overlap with attacker domains by coincidence.
+    origin: engagement
+
+  # ---------------- Attacker TTPs ----------------
+  - id: L-TTP-01
+    category: ttp
+    match: ["ir-phish", "url-clicks", "h10"]
+    lesson: >-
+      AiTM chain: "view document" lure, fake captcha-style verification page, fake
+      Microsoft login on a client-named subdomain of an unrelated domain. First sign-ins
+      from hosting ASNs with keep-me-signed-in; the attacker may wait days before using
+      the mailbox. (T1566.002, T1557, T1539, T1078.004)
+    origin: engagement
+  - id: L-TTP-02
+    category: ttp
+    match: ["inbox-rules", "h06", "h07", "forwarding"]
+    lesson: >-
+      Hiding rule seen repeatedly: named ".", marks as read, moves to Archive (or RSS
+      Feeds / Conversation History). Export rules before anyone deletes them. (T1564.008)
+    origin: engagement
+  - id: L-TTP-03
+    category: ttp
+    match: ["h09", "data-access", "mail-received"]
+    lesson: >-
+      Compromised mailboxes are used for internal phishing blasts to recipients harvested
+      from the mailbox, often a signing-service "Completed" lure, with a self-test minutes
+      before. Find who replied or clicked. (T1534)
+    origin: engagement
+  - id: L-TTP-04
+    category: ttp
+    match: ["ir-email-bomb", "h13", "h14", "remote-tool"]
+    lesson: >-
+      Teams vishing chain: several rotated attacker tenants with IT-support names, an
+      external 1:1 chat, QuickAssist within 1 to 2 minutes, remote control (seen as
+      gpu-process --disable-gpu-sandbox), archive transfer, payload from a .top domain,
+      execution hours later. Teams metadata may start mid-incident. (T1566.004, T1219, T1105)
+    origin: engagement
+  - id: L-TTP-05
+    category: ttp
+    match: ["h19", "h20", "mde-process", "endpoint-net", "velociraptor"]
+    lesson: >-
+      Post-exploitation after vishing: C2 hub pushing remote scheduled tasks and WMI,
+      Run-key and service persistence named like audio, Intel, Realtek, Zoom or printer
+      software, endpoint auditing disabled host by host, browser-process C2 to .top, and
+      hardcoded-IP C2. Dormant implants reactivate on hosts earlier hunts passed.
+    origin: engagement
+  - id: L-TTP-06
+    category: ttp
+    match: ["h09", "data-access"]
+    lesson: >-
+      Expect long dwell: an attachment exfiltration sprint before attack day, with the
+      first click months earlier. Extend the window when the first click predates it.
+    origin: engagement
+  - id: L-TTP-07
+    category: ttp
+    match: ["oauth", "h08", "h23"]
+    lesson: >-
+      OAuth consent probes use app names that look like internal projects; failed consent
+      (AADSTS65002) is still a signal. Malicious OAuth apps can proxy mail. (T1528)
+    origin: engagement
+  - id: L-TTP-08
+    category: ttp
+    match: ["velociraptor", "ir-endpoint", "mde-process"]
+    lesson: >-
+      AD ransomware precursors: nltest domain trust discovery, renamed rclone in
+      ProgramData, DPAPI backup-key extraction plus DCSync, a disabled ex-employee Domain
+      Admin re-enabled, encryptor staged on hypervisors. Entry is often SSL VPN without MFA.
+    origin: engagement
+  - id: L-TTP-09
+    category: ttp
+    match: ["ir-ip-pivot", "signins"]
+    lesson: >-
+      Country geo-fences are bypassed by residential proxies. Recommend ASN and
+      reputation controls, not country blocks alone.
+    origin: engagement
+  - id: L-TTP-10
+    category: ttp
+    match: ["ir-bec", "h03", "h04"]
+    lesson: >-
+      Helpdesk social engineering for MFA or password reset is a recurring initial access
+      path. Pull the helpdesk ticket, call recording and caller ID. (T1656, T1098.005)
+    origin: engagement
+
+  # ---------------- Containment ----------------
+  - id: L-CON-01
+    category: containment
+    match: ["contain"]
+    lesson: >-
+      A password reset alone is not containment. Order: block, revoke sessions, record
+      rules / forwarding / OAuth / MFA methods, reset, remove attacker MFA and devices,
+      clear rules / grants / roles, scope other accounts, restore, watch 30 days.
+    origin: engagement
+  - id: L-CON-02
+    category: containment
+    match: ["contain"]
+    lesson: >-
+      Hybrid identity: reset at the on-premises source and force a delta sync. Kerberos
+      tickets can outlive a cloud revoke by up to 10 hours; access tokens about 1 hour.
+      After DPAPI backup-key theft or DCSync, double KRBTGT reset and consider a rebuild.
+    origin: engagement
+  - id: L-CON-03
+    category: containment
+    match: ["contain"]
+    lesson: >-
+      No Temporary Access Pass for a compromised user. Re-register MFA in person or with
+      video identity checks. If the trigger was a helpdesk call, pause phone-based resets
+      for everyone, privileged users included.
+    origin: engagement
+  - id: L-CON-04
+    category: containment
+    match: ["contain", "grc-m365"]
+    lesson: >-
+      Identity Protection: medium risk means reset, revoke and sign-in frequency 0h; high
+      risk means block. Do not combine medium and high in one policy, do not dismiss risk
+      without a revoke, and never allow persistent sessions. Risk-based CA needs P2.
+    origin: engagement
+  - id: L-CON-05
+    category: containment
+    match: ["contain"]
+    lesson: >-
+      Close-out criteria: 72 hours with no attacker sign-ins, every account touched by
+      attacker IPs reset, MFA re-registered with identity verification, lessons learned
+      within 10 business days.
+    origin: engagement
+
+  # ---------------- Reporting ----------------
+  - id: L-RPT-01
+    category: reporting
+    match: []
+    lesson: >-
+      Report order that held up with insurer and counsel: what the client already did
+      (UTC, evidence refs), root cause, vectors ruled out with evidence, independent
+      findings kept off the causal path, CIA severity, evidence index, limitations,
+      "not legal advice".
+    origin: engagement
+  - id: L-RPT-02
+    category: reporting
+    match: []
+    lesson: >-
+      Keep capability apart from evidence: "the payload could capture X" is not "X was
+      submitted". Bound every clean result by window and scope. NEEDS REVIEW is never
+      shipped to the client.
+    origin: engagement
+  - id: L-RPT-03
+    category: reporting
+    match: []
+    lesson: >-
+      Keep a cleared / benign section so reviewers see what was ruled out. Name people as
+      provenance, never fault. Keep raw credential values out of reports.
+    origin: engagement
+  - id: L-RPT-04
+    category: process
+    match: []
+    lesson: >-
+      Log evidence as you go. An evidence log rebuilt at close pointed at download folders
+      and empty result folders and left many PARTIAL rows. The ledger exists to prevent this.
+    origin: engagement
+  - id: L-RPT-05
+    category: process
+    match: []
+    lesson: >-
+      Assume client email is read by the attacker. Agree an out-of-band channel on day
+      one and name it in every status update.
+    origin: engagement
+  - id: L-RPT-06
+    category: process
+    match: []
+    lesson: >-
+      Notification gates in order: carrier, breach counsel, then clients / regulators by
+      state law and contract, then law enforcement. Engage forensics through counsel after
+      the carrier confirms coverage. OFAC check before any ransom discussion. Never share
+      coverage limits.
+    origin: engagement
+  - id: L-RPT-07
+    category: process
+    match: []
+    lesson: >-
+      Insider cases: decide privilege, employee jurisdiction (works council, EU monitoring
+      rules), custodians versus subjects and a quiet legal hold before day one. Nothing in
+      tickets or chat. Output is a factual memo with no conclusion about intent.
+    origin: engagement

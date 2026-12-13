@@ -1,0 +1,33 @@
+# Day-one engagement questions. Answers are written to the ledger and shown in
+# the report. Each exists because skipping it cost time on a past engagement.
+questions:
+  - id: oob_channel
+    label: "Out-of-band channel agreed (assume client email is read by the attacker)"
+    placeholder: "Signal group, bridge line, personal phones"
+  - id: counsel_carrier
+    label: "Breach counsel and insurance carrier engaged, claim number"
+    placeholder: "Counsel firm; carrier lead and excess; claim number"
+  - id: licensing
+    label: "Licensing (Entra Free / P1 / P2; Audit Standard / Premium; Defender plans)"
+    placeholder: "E3 + Entra P1, Audit Standard, MDE P2"
+  - id: ual_enabled
+    label: "Unified Audit Log enabled, and since when"
+    placeholder: "Enabled 2024-03; check sub-tenants"
+  - id: expected_tools
+    label: "Expected remote-support, RMM and monitoring tools, and who uses them"
+    placeholder: "TeamViewer (IT only), NinjaOne, ActivTrak"
+  - id: office_egress
+    label: "Office and VPN egress IPs (baseline to clear legitimate activity)"
+    placeholder: "List egress IPs or ranges"
+  - id: holds
+    label: "Evidence holds in place (litigation hold, no reimage, no VDI reset)"
+    placeholder: "Litigation hold on 3 mailboxes, reimage paused"
+  - id: containment_done
+    label: "What the client has already done, with UTC times"
+    placeholder: "Password reset 14:02 UTC, sessions not revoked"
+  - id: msp
+    label: "MSP or MDR involved, and what they can produce"
+    placeholder: "MSP runs M365; MDR has 6 IR hours"
+  - id: ai_consent
+    label: "Client consent for AI-assisted analysis of their data"
+    placeholder: "Yes / No / Restricted"

@@ -58,6 +58,7 @@ sources:
     name: Entra sign-in log for this IP (Graph)
     method: graph_rest
     path: "/auditLogs/signIns?$filter=ipAddress eq '{{ip}}' and createdDateTime ge {{since}}&$top=500"
+    retention_days: 30
   - id: firewall
     stage: hands_on_keyboard
     tool: palo_alto

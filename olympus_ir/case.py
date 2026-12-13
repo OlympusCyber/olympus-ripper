@@ -50,6 +50,7 @@ class CaseState:
     pivots: dict = field(default_factory=dict)         # pid -> {...}
     findings: dict = field(default_factory=dict)       # fid -> {...}
     statuses: dict = field(default_factory=dict)       # sid -> {...}
+    facts: dict = field(default_factory=dict)          # day-one intake answers
     closed: Optional[dict] = None
 
 
@@ -108,6 +109,8 @@ class Case:
             ref = {"seq": e["seq"], "hash": e["hash"], "ts": ts, "actor": actor}
             if t == "engagement.opened":
                 s.meta = {**d, "opened_at": ts}
+            elif t == "intake.answered":
+                s.facts.update({k: {"value": v, **ref} for k, v in d["answers"].items()})
             elif t == "tool.set":
                 s.tools[d["tool"]] = {"enabled": d["enabled"], "details": d.get("details", ""), **ref}
             elif t.startswith("cred."):
@@ -144,7 +147,10 @@ class Case:
                     ev.setdefault("reviews", []).append({**d, **ref})
                     ev["verdict"] = d["verdict"]
             elif t == "pivot.added":
-                s.pivots[d["pid"]] = {**d, **ref}
+                s.pivots[d["pid"]] = {"disposition": "suspicious", **d, **ref}
+            elif t == "pivot.disposition":
+                if d["pid"] in s.pivots:
+                    s.pivots[d["pid"]].update(disposition=d["disposition"], disposition_note=d.get("note", ""))
             elif t == "finding.added":
                 s.findings[d["fid"]] = {**d, **ref}
             elif t == "status.published":

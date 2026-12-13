@@ -1,6 +1,7 @@
 {% from "_icons.html" import vpill %}<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>{{ case.id }} | Findings Report</title>
 <link rel="stylesheet" href="/static/app.css"></head><body>{% set m = s.meta %}
 <div class="noprint" style="max-width:920px;margin:16px auto;display:flex;gap:8px"><a class="btn ghost" href="/e/{{ case.id }}">Back</a><button class="btn" onclick="window.print()">Print / save PDF</button></div>
+{% if unreviewed %}<div class="noprint alert bad" style="max-width:920px;margin:0 auto 12px">DRAFT: {{ unreviewed|length }} evidence record(s) still NEEDS REVIEW ({{ unreviewed|map(attribute='eid')|join(', ') }}). NEEDS REVIEW is never shipped to the client. Resolve before release.</div>{% endif %}
 <div class="report">
 <div class="runhead"><span class="l">OLYMPUS CYBER | INCIDENT RESPONSE REPORT | CONFIDENTIAL</span><span class="r">DO NOT DISTRIBUTE</span></div>
 <div class="cover"><img src="/static/shield.png" alt=""><div style="color:var(--deep-navy);font-weight:bold;letter-spacing:4px;margin-top:8px">OLYMPUS CYBER</div>
@@ -15,8 +16,14 @@
 {% for f in findings %}<tr><td>{{ f.fid }}</td><td>{{ f.title }}</td><td><span class="pill sev-{{ f.severity }}">{{ f.severity }}</span></td><td>{{ f.owner or 'TBD' }}</td><td>{{ f.due or 'TBD' }}</td></tr>{% endfor %}</table>
 {% else %}<p>No findings recorded.</p>{% endif %}
 
+{% if containment or s.facts.get('containment_done') %}<div class="h1">What the client has already done</div>
+{% if s.facts.get('containment_done') %}<p>Reported at intake: {{ s.facts.containment_done.value }}</p>{% endif %}
+{% if containment %}<table><tr><th>Step</th><th>Recorded (UTC)</th><th>By</th><th>Evidence</th></tr>
+{% for e in containment %}<tr><td>{{ e.source_name }}</td><td>{{ e.ts[:16].replace('T',' ') }}</td><td>{{ e.actor }}</td><td class="hash">{{ e.eid }} {{ e.sha256[:16] }}</td></tr>{% endfor %}</table>{% endif %}{% endif %}
+
 <div class="h1">2. Scope and method</div>
 <p>Questions were answered with evidence collected through read-only, time-boxed access. Every collection step was written to a hash-chained ledger signed with this engagement's Ed25519 key.</p>
+{% for k in ['licensing','ual_enabled'] %}{% if s.facts.get(k) and s.facts[k].value %}<p class="small"><b>{{ iq[k].label.split('(')[0] }}:</b> {{ s.facts[k].value }}</p>{% endif %}{% endfor %}
 <table><tr><th>Tool</th><th>In scope</th><th>Details</th></tr>{% for tid, t in s.tools.items() %}<tr><td>{{ tools[tid].label }}</td><td>{{ 'Yes' if t.enabled else 'No' }}</td><td class="small">{{ t.details }}</td></tr>{% endfor %}</table>
 
 <div class="h1">3. Findings</div>
@@ -36,7 +43,10 @@
 {% for q in s.questions.values() %}<tr><td>{{ q.qid }}</td><td>{{ q.title }}</td><td class="small">{{ q.detail }}</td><td class="small">{% for eid in q.evidence %}{% set e = s.evidence[eid] %}{{ eid }} {{ e.source_name }}: {{ e.verdict }}<br>{% endfor %}</td></tr>{% endfor %}</table>
 
 <div class="h1">Indicators</div>
-{% if s.pivots %}<table><tr><th>Type</th><th>Value</th><th>Note</th><th>Source evidence</th></tr>{% for p in s.pivots.values() %}<tr><td>{{ p.type }}</td><td>{{ p.value }}</td><td class="small">{{ p.note }}</td><td>{{ p.from_eid or 'n/a' }}</td></tr>{% endfor %}</table>{% else %}<p>None recorded.</p>{% endif %}
+{% set bad = s.pivots.values()|rejectattr('disposition','equalto','cleared')|list %}{% set ok = s.pivots.values()|selectattr('disposition','equalto','cleared')|list %}
+{% if bad %}<table><tr><th>Type</th><th>Value</th><th>Disposition</th><th>Note</th><th>Source evidence</th></tr>{% for p in bad %}<tr><td>{{ p.type }}</td><td>{{ p.value }}</td><td>{{ p.disposition }}</td><td class="small">{{ p.note }}</td><td>{{ p.from_eid or 'n/a' }}</td></tr>{% endfor %}</table>{% else %}<p>None recorded.</p>{% endif %}
+<div class="h2">Cleared as benign</div><p class="small">Investigated and ruled out, listed so reviewers can see what was excluded.</p>
+{% if ok %}<table><tr><th>Type</th><th>Value</th><th>Why cleared</th></tr>{% for p in ok %}<tr><td>{{ p.type }}</td><td>{{ p.value }}</td><td class="small">{{ p.disposition_note or p.note }}</td></tr>{% endfor %}</table>{% else %}<p>None recorded.</p>{% endif %}
 
 <div class="h1">Coverage gaps</div>
 <p>Where data was unavailable, findings are limited accordingly. Absence of evidence is not stated as evidence of absence.</p>
@@ -55,5 +65,6 @@
 <tr><td>Ledger head hash</td><td class="hash">{{ integrity.head }}</td></tr>
 <tr><td>Signing public key (Ed25519)</td><td class="hash">{{ case.signer.public_hex }}</td></tr>
 <tr><td>Evidence files re-hashed</td><td>{{ blobs|selectattr('ok')|list|length }} of {{ blobs|length }} match</td></tr></table>
+<p class="small" style="margin-top:24px">This report states facts supported by the evidence cited. It does not provide legal advice.</p>
 <div class="foot">&copy; 2026 Olympus Cyber. All rights reserved. | 24/7 Response: response@olympus-cyber.com | +1-801-516-3347</div>
 </div></body></html>

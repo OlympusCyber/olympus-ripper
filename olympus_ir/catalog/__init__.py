@@ -104,3 +104,8 @@ def auto_verdict(source: dict, inputs: dict, rows: int, error: str | None) -> tu
     if keep and days > keep:
         return "RETENTION LAPSED", f"Window {days}d exceeds {keep}d retention; absence is not proven"
     return "NOT FOUND", "No rows within retention"
+
+
+@lru_cache
+def intake_questions() -> list[dict]:
+    return yaml.safe_load((HERE / "intake_questions.yaml").read_text())["questions"]

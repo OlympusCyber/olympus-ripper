@@ -16,6 +16,8 @@
 <div class="card"><div class="between"><h2>Next actions</h2></div>
 {% set nxt = [] %}
 {% if not s.tools %}{% set _ = nxt.append(('Complete the tool intake', '/e/' ~ case.id ~ '/intake')) %}{% endif %}
+{% set unanswered = ['oob_channel','licensing','ual_enabled','expected_tools','office_egress','holds']|reject('in', s.facts.keys())|list %}
+{% if unanswered %}{% set _ = nxt.append(('Answer ' ~ unanswered|length ~ ' day-one questions (out-of-band channel, licensing, UAL, expected tools, egress IPs, holds)', '/e/' ~ case.id ~ '/intake')) %}{% endif %}
 {% for c in s.creds.values() if c.state not in ('VERIFIED','REVOKED') %}{% set _ = nxt.append(('Finish credential ceremony: ' ~ c.label ~ ' (' ~ c.state|title ~ ')', '/e/' ~ case.id ~ '/creds/' ~ c.cred_id)) %}{% endfor %}
 {% if not s.questions %}{% set _ = nxt.append(('Ask the first question', '/e/' ~ case.id ~ '/questions')) %}{% endif %}
 {% if not last_status %}{% set _ = nxt.append(('Publish status update 1', '/e/' ~ case.id ~ '/status')) %}{% endif %}

@@ -191,3 +191,48 @@ def test_report_chain_and_gaps(client, tmp_path):
     assert "Attack chain" in r and "OBSERVED" in r and "Coverage gaps" in r
     assert "Tool not owned or not in scope" in r  # umbrella/palo alto sources
     assert "Lessons learned" in client.get(f"/e/{eid}/q/Q-01").text
+
+
+CLIENT_NAMES = ["hawaii", "derbysoft", "pkfare", "saul ewing", "fluence", "aircraft parts", "westfalia",
+                "everline", "witherite", "upsellplus", "el dorado", "bloomin", "1898", "tbdcyber",
+                "texas international", "tetco", "eintelligent", "silversky", "okland", "cydelphi",
+                "knocknoc", "beazley", "switzer", "nuharbor", "inteleca", "deepseas", "netcyberops", "kdc",
+                "wgl", "hpd", "apd-", "qmap"]
+
+
+def test_catalog_has_no_client_names():
+    """Harvested lessons and playbooks must be anonymized: no client names anywhere in the catalog."""
+    import glob, pathlib
+    from olympus_ir import catalog
+    files = [pathlib.Path(p) for p in glob.glob(str(catalog.HERE / "**" / "*.yaml"), recursive=True)]
+    assert files
+    for f in files:
+        text = f.read_text().lower()
+        for name in CLIENT_NAMES:
+            assert name not in text, f"{name!r} found in {f.name}"
+
+
+def test_intake_dispositions_containment_and_draft_banner(client, tmp_path):
+    eid = _open(client)
+    client.post(f"/e/{eid}/intake", data={"tool_m365": "on", "fact_oob_channel": "Signal group",
+                                          "fact_licensing": "E3 + P1", "fact_containment_done": "Reset 14:02 UTC"})
+    from olympus_ir.case import Case
+    case = Case(tmp_path / eid)
+    s = case.state()
+    assert s.facts["oob_channel"]["value"] == "Signal group"
+    # unchanged answers are not re-logged
+    n = len(case.ledger.all())
+    client.post(f"/e/{eid}/intake", data={"tool_m365": "on", "fact_oob_channel": "Signal group",
+                                          "fact_licensing": "E3 + P1", "fact_containment_done": "Reset 14:02 UTC"})
+    assert len(case.ledger.all()) == n
+    client.post(f"/e/{eid}/pivots", data={"ptype": "ip", "value": "203.0.113.10", "disposition": "cleared", "note": "office egress"})
+    client.post(f"/e/{eid}/pivots/P-01/disposition", data={"disposition": "cleared", "note": "office egress per IT"})
+    assert case.state().pivots["P-01"]["disposition"] == "cleared"
+    client.post(f"/e/{eid}/questions", data={"playbook": "contain-account", "in_user": "u@x.com"})
+    client.post(f"/e/{eid}/q/Q-01/evidence", data={"source_id": "c2-revoke", "verdict": "CONFIRMED", "pasted": "revoked 14:30"})
+    client.post(f"/e/{eid}/questions", data={"playbook": "ir-phish-click-user", "in_user": "u@x.com"})
+    client.post(f"/e/{eid}/q/Q-02/evidence", data={"source_id": "signins", "verdict": "NEEDS REVIEW", "pasted": "x"})
+    r = client.get(f"/e/{eid}/report").text
+    assert "What the client has already done" in r and "2. Revoke sessions" in r and "Reset 14:02 UTC" in r
+    assert "Cleared as benign" in r and "office egress per IT" in r
+    assert "DRAFT: 1 evidence record" in r

@@ -44,6 +44,7 @@
 <div class="grid g4" style="gap:10px"><div><label>Type</label><select name="ptype">{% for t in ['ip','user','domain','url','sender','device','hash'] %}<option>{{ t }}</option>{% endfor %}</select></div>
 <div><label>Value</label><input type="text" name="value" required></div>
 <div><label>From evidence</label><select name="from_eid"><option value="">n/a</option>{% for e in q.evidence %}<option>{{ e }}</option>{% endfor %}</select></div>
-<div><label>Note</label><input type="text" name="note" placeholder="ASN 9009, M247"></div></div>
+<div><label>Note</label><input type="text" name="note" placeholder="ASN 9009, M247"></div>
+<div><label>Disposition</label><select name="disposition">{% for d in dispositions %}<option {{ 'selected' if d == 'suspicious' }}>{{ d }}</option>{% endfor %}</select></div></div>
 <div class="actions"><button class="btn sm">{{ icon('plus') }} Add pivot</button></div></form></div></div></div>{% endif %}
 {% endblock %}
