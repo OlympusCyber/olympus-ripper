@@ -163,3 +163,4 @@ details summary { cursor: pointer; color: var(--medium); font-weight: bold; font
 .report .qa-why ul{margin:4px 0 0 18px;padding:0}
 .report .qa-why.lim{color:#6B7B8D}
 .report .muted{color:#6B7B8D}
+@media print { .report .h1, .report .h2 { break-after: avoid; page-break-after: avoid; } .report table, .report .stats { break-inside: avoid; } }
