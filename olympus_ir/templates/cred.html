@@ -87,7 +87,7 @@
 {% if c.revocation %}<p><span class="pill navy">Revoked</span> {{ c.history[-1].ts[:16] }} UTC</p>
 {% if c.revocation.receipt_sha256 %}<p class="small">Receipt SHA-256 <span class="hash">{{ c.revocation.receipt_sha256 }}</span></p>{% else %}<p class="small">{{ c.revocation.notes }}</p>{% endif %}
 {% elif c.identity and not s.closed %}
-  {% if hsm %}<pre class="query" id="rev-{{ c.cred_id }}">.\{{ tool.bootstrap_script }} -Mode Revoke `
+  {% if hsm and c.identity.receipt %}<pre class="query" id="rev-{{ c.cred_id }}">.\{{ tool.bootstrap_script }} -Mode Revoke `
   -TenantId "{{ c.identity.receipt.TenantId }}" -AppId "{{ c.identity.receipt.AppId }}" `
   -EngagementId "{{ case.id }}" -CaseName "{{ s.meta.client_code }}" -KeyVaultName "{{ c.identity.receipt.KeyVaultName }}"</pre>
   <button class="btn ghost sm" data-copy="rev-{{ c.cred_id }}">{{ icon('copy') }} Copy command</button>

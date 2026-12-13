@@ -305,3 +305,14 @@ def test_brief_scope_isolates_agencies(client, tmp_path):
     r = client.post(f"/e/{eid}/decisions/D-01/decide", data={"choice": "o1", "approved_by": "Chief", "view": "HPD"},
                     follow_redirects=False)
     assert r.headers["location"].endswith("/brief?scope=HPD")
+
+
+def test_manual_identity_on_hsm_tool_renders(client):
+    """An M365 credential recorded through the manual path (no receipt) still renders."""
+    eid = _open(client)
+    client.post(f"/e/{eid}/intake", data={"tool_m365": "on"})
+    client.post(f"/e/{eid}/creds/C-01/received", data={"provided_by": "Jo", "received_at": "2026-12-12T09:00", "channel": "Call"})
+    client.post(f"/e/{eid}/creds/C-01/manual", data={"action": "provisioned", "vault_ref": "kv/x", "identity": "ro"})
+    client.post(f"/e/{eid}/creds/C-01/manual", data={"action": "verified", "notes": "ok"})
+    r = client.get(f"/e/{eid}/creds/C-01")
+    assert r.status_code == 200 and "Record revocation" in r.text
